@@ -34,7 +34,7 @@ export default {
   const cfg = setRow?.value || {};
   const fromEmail = Deno.env.get("FROM_EMAIL") || "statements@allianceeconomicvitality.org";
   const fromName = (cfg.fromName || "Alliance for Economic Vitality").replace(/[<>"]/g, "");
-  const replyTo = cfg.replyTo || undefined;
+  const replyTo = cfg.replyTo ? String(cfg.replyTo).split(/[,;\s]+/).filter(Boolean) : undefined;
   const cc = !test && cfg.cc ? String(cfg.cc).split(/[,;\s]+/).filter(Boolean) : undefined;
 
   // recipients come from the database

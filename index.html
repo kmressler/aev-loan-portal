@@ -136,6 +136,7 @@ let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[],
 DB.documents = DB.documents || [];
 function load(){ try { const s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){} return seed(); }
 function save(){
+  if (ME && ME.borrower) return;
   if (!CLOUD){ localStorage.setItem(STORE_KEY, JSON.stringify(DB)); return; }
   saving = saving.then(sync).catch(e => { setStatus('Not saved: ' + (e.message||e), true); console.error(e); });
 }
@@ -180,6 +181,10 @@ async function afterSignIn(user){
   ME = { user, staff };
   if (/access_token=/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/');
   if (staff){ setStatus('Loading…'); await cloudLoad(); setStatus('Up to date'); }
+  else {
+    const { data: bp, error } = await sb.rpc('borrower_portal');
+    if (!error && bp){ ME.borrower = true; for (const t of ['borrowers','loans','payments','invoices','lenders','products']) DB[t] = (bp[t]||[]).map(rowIn); DB.sessions = []; DB.documents = []; }
+  }
   render();
   if (NEED_PW) setPassword(true);
 }
@@ -207,7 +212,7 @@ function loginShell(inner){
 }
 function vLogin(){
   if (ME && !ME.staff) return loginShell(`<h3>Waiting for approval</h3><p class="muted">You're signed in as ${esc(ME.user.email)}, but this account hasn't been given access to the portal yet. Ask an administrator to add you.</p><button class="btn" onclick="sb.auth.signOut()">Sign out</button>`);
-  return loginShell(`<h3>Staff sign in</h3><p class="muted small" style="margin:0 0 16px">For AEV staff and servicing partners.</p><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
+  return loginShell(`<h3>Sign in</h3><p class="muted small" style="margin:0 0 16px">For AEV borrowers, staff and servicing partners.</p><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
     <label>Email<input name="email" type="email" required autocomplete="username"></label>
     <label>Password <span class="small">(leave blank to get a sign-in link by email)</span><input name="password" type="password" autocomplete="current-password"></label>
     <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted"></div></form>`);
@@ -349,8 +354,10 @@ function loanHealth(l, g){
 const ROUTES = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
 function nav(){
   const h = location.hash || '#/';
-  document.getElementById('nav').innerHTML = ROUTES.map(([r,t]) => `<a href="${r}" class="${(r==='#/'?h==='#/'||h==='':h.startsWith(r))?'on':''}">${t}</a>`).join('');
-  const nn = (CLOUD && !(ME&&ME.staff)) ? 0 : notifications().length;
+  const bm = borrowerMode();
+  document.getElementById('nav').innerHTML = bm ? `<a href="${bm.base}" class="on">My loans</a>${bm.preview?`<a href="#/borrowers/${bm.bid}">← Back to staff view</a>`:''}`
+    : ROUTES.map(([r,t]) => `<a href="${r}" class="${(r==='#/'?h==='#/'||h==='':h.startsWith(r))?'on':''}">${t}</a>`).join('');
+  const nn = (bm || (CLOUD && !(ME&&ME.staff))) ? 0 : notifications().length;
   document.getElementById('asof').innerHTML = (nn ? `<a href="#/" style="color:#fff;background:#b42318;border-radius:99px;padding:1px 8px;margin-right:8px">${nn} to do</a>` : '') + 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
 }
 function render(){
@@ -358,6 +365,8 @@ function render(){
   const h = (location.hash || '#/').slice(1).split('/').filter(Boolean);
   const app = document.getElementById('app');
   const v = h[0]||'';
+  const bm = borrowerMode();
+  if (bm){ document.body.classList.remove('auth'); try { app.innerHTML = bm.preview ? asBorrower(bm.bid, () => vBorrowerPortal(bm, h.slice(bm.skip))) : vBorrowerPortal(bm, h); } catch(e){ app.innerHTML = `<div class="card"><b>Something went wrong.</b><pre>${esc(e.stack)}</pre></div>`; console.error(e); } window.scrollTo(0,0); return; }
   const authView = CLOUD && !(ME && ME.staff) || h[0]==='login-preview';
   document.body.classList.toggle('auth', !!authView);
   if (authView) { app.innerHTML = (sb || !CLOUD) ? vLogin() : '<p class="muted" style="padding:40px">Loading…</p>'; return; }
@@ -368,13 +377,106 @@ function render(){
       v==='upload' ? vUpload() :
       v==='payments' ? vPayments() :
       v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
-      v==='borrowers' ? (h[1] ? vBorrower(h[1]) : vBorrowers()) :
+      v==='borrowers' ? (h[1] ? (setTimeout(()=>loadPortalAccess(h[1])), vBorrower(h[1])) : vBorrowers()) :
       v==='products' ? vProducts() :
       v==='settings' ? vSettings() : '<p>Not found</p>';
   } catch(e){ app.innerHTML = `<div class="card"><b>Something went wrong.</b><pre>${esc(e.stack)}</pre></div>`; console.error(e); }
   window.scrollTo(0,0);
 }
 window.addEventListener('hashchange', render);
+
+/* ---------- borrower portal ---------- */
+// Real borrowers: DB holds only what borrower_portal() returned. Staff preview: #/as/<borrowerId>/... shows the same screens from a filtered copy.
+function borrowerMode(){
+  const h = (location.hash || '#/').slice(1).split('/').filter(Boolean);
+  if (CLOUD && ME && ME.borrower) return { base:'#/', bid: DB.borrowers[0]?.id, skip:0 };
+  if (h[0]==='as' && h[1] && (!CLOUD || (ME && ME.staff))) return { base:`#/as/${h[1]}/`, bid:h[1], preview:true, skip:2 };
+  return null;
+}
+function asBorrower(bid, fn){
+  const full = DB, ls = full.loans.filter(l => l.borrowerId===bid && !['inquiry','application','underwriting'].includes(l.status)), ids = new Set(ls.map(l=>l.id));
+  DB = { ...full, borrowers: full.borrowers.filter(b=>b.id===bid), loans: ls, payments: full.payments.filter(p=>ids.has(p.loanId)),
+    invoices: full.invoices.filter(i=>ids.has(i.loanId)), sessions: [], documents: [] };
+  try { return `<div class="banner noprint">Preview: this is exactly what ${esc(DB.borrowers[0]?.name||'this borrower')} sees after signing in. Internal notes and flags are not shown to borrowers.</div>` + fn(); } finally { DB = full; }
+}
+function structureText(l){
+  const s = l.schedule || {};
+  if (s.type==='io_balloon') return `Interest only, paid monthly. The full principal is due at maturity on ${fmtD(l.maturity)}.`;
+  if (s.type==='line_io_amort') return `${s.ioPayments||6} interest-only monthly payments, then level monthly payments of principal and interest${s.amortMonths?` on a ${s.amortMonths}-month amortization`:''}. The remaining balance (balloon) is due with the final payment${l.maturity?` on ${fmtD(l.maturity)}`:''}.`;
+  if (s.type==='amortizing') return `Level monthly payments of principal and interest through ${fmtD(l.maturity)}.`;
+  return 'Your payment schedule is being finalized. Contact AEV with any questions.';
+}
+const rowPill = r => r.state==='paid' ? pill('Paid','p-ok') : r.state==='late' ? pill(`${r.dpd} days past due`,'p-bad') : r.state==='grace' ? pill('Past due','p-warn') : r.state==='partial' ? pill('Partly paid','p-info') : r.state==='upcoming' ? pill('Due soon','p-warn') : pill('Scheduled','p-mute');
+function vBorrowerPortal(bm, h){
+  const B = bm.base, b = DB.borrowers[0];
+  if (!b) return `<div class="card"><h3>No loans to show yet</h3><p class="muted">Your account is set up, but no loans are linked to it. Contact AEV if you think this is a mistake.</p></div>`;
+  if (h[0]==='loan' && h[1]) return vMyLoan(B, h[1], h[2]||'overview');
+  if (h[0]==='statement' && h[1]) return vMyStatement(B, h[1], h[2]);
+  const L = DB.loans.map(l => ({ l, g: ledger(l) }));
+  const act = L.filter(x => x.l.status==='active');
+  const pd = act.reduce((t,x)=>t+x.g.pastDueAmt,0);
+  const nexts = act.map(x=>x.g.next && {x, r:x.g.next}).filter(Boolean).sort((a,c)=>T(a.r.due)-T(c.r.due));
+  const nd = nexts[0] && nexts.filter(n=>n.r.due===nexts[0].r.due);
+  return `<h2>Welcome${b.contact?', '+esc(b.contact.split(/[ (]/)[0]):''}</h2><p class="muted" style="margin-top:-8px">${esc(b.name)} · as of ${fmtD(TODAY)}</p>
+  <div class="grid g4">
+    <div class="card kpi"><div class="l">Principal outstanding</div><div class="v">${$(act.reduce((t,x)=>t+x.g.principal,0))}</div><div class="s">${act.length} active loan${act.length===1?'':'s'}</div></div>
+    <div class="card kpi"><div class="l">Next payment</div><div class="v">${nd?$(nd.reduce((t,n)=>t+n.r.open,0)):'—'}</div><div class="s">${nd?`Due ${fmtD(nd[0].r.due)}${nd.length>1?`, across ${nd.length} loans`:''}`:'Nothing scheduled'}</div></div>
+    <div class="card kpi"><div class="l">Past due</div><div class="v" style="color:${pd?'var(--bad)':'var(--ok)'}">${$(pd)}</div><div class="s">${pd?'Please contact us':'You are up to date'}</div></div>
+    <div class="card kpi"><div class="l">Paid to date</div><div class="v">${$(L.reduce((t,x)=>t+x.g.totalPaid,0))}</div><div class="s">All loans</div></div>
+  </div>
+  <div class="card"><h3>Your loans</h3><p class="small muted" style="margin-top:-4px">Each loan is billed and paid separately. Pay the lender shown for each one.</p>
+  <table><tr><th>Loan</th><th>Pay to</th><th class="n">Original amount</th><th class="n">Rate</th><th class="n">Principal outstanding</th><th>Next payment</th><th>Matures</th><th>Status</th></tr>
+  ${L.map(({l,g})=>`<tr class="click" onclick="location.hash='${B}loan/${l.id}'"><td><a href="${B}loan/${l.id}">${esc(l.ref)}</a><div class="small muted">${esc(product(l.productId)?.name||'')}</div></td><td>${esc(lender(l.lender).name)}</td><td class="n">${$(l.amount)}</td><td class="n">${l.rate!=null?l.rate+'%':'—'}</td><td class="n">${$(g.principal)}</td><td>${g.next?`${$(g.next.open)}<div class="small muted">${fmtD(g.next.due)}</div>`:'—'}</td><td>${fmtD(l.maturity)}</td><td>${l.status!=='active'?pill(l.status==='paidoff'?'Paid off':l.status,'p-mute'):g.pastDue.length?rowPill(g.pastDue[0]):pill('Current','p-ok')}</td></tr>`).join('')}</table></div>
+  <div class="card small muted">Questions about your loan? Reply to any statement email, or contact Alliance for Economic Vitality, 190 W. Lincoln Highway, Suite 201, Coatesville, PA 19320.</div>`;
+}
+function vMyLoan(B, id, tab){
+  const l = byId(DB.loans, id); if (!l) return '<p>Not found</p>';
+  const g = ledger(l), ld = lender(l.lender), base = `${B}loan/${id}`;
+  const tabs = [['overview','Overview'],['schedule','Payment schedule'],['payments','Payment history'],['statements','Statements']];
+  const head = `<div class="small"><a href="${B}">My loans</a> /</div><h2>${esc(l.ref)} <span class="muted" style="font-weight:400;font-size:15px">· ${esc(product(l.productId)?.name||'Loan')}</span></h2>
+  <div class="tabs">${tabs.map(([k,t])=>`<a href="${base}/${k}" class="${k===tab?'on':''}">${t}</a>`).join('')}</div>`;
+  let body = '';
+  if (tab==='overview'){
+    body = `<div class="grid g2"><div class="card"><h3>Loan terms</h3><dl class="kv">
+      <dt>Lender</dt><dd>${esc(ld.name)}</dd><dt>Original amount</dt><dd>${$(l.amount)}</dd><dt>Interest rate</dt><dd>${l.rate!=null?l.rate+'% fixed':'—'}</dd>
+      <dt>Closing date</dt><dd>${fmtD(l.closingDate)}</dd><dt>Maturity date</dt><dd>${fmtD(l.maturity)}</dd><dt>Structure</dt><dd>${esc(structureText(l))}</dd>
+      ${l.purpose?`<dt>Purpose</dt><dd>${esc(l.purpose)}</dd>`:''}</dl></div>
+      <div class="card"><h3>Balance</h3><dl class="kv"><dt>Disbursed</dt><dd>${$(g.disbursed)}</dd><dt>Principal outstanding</dt><dd><b>${$(g.principal)}</b></dd>
+      <dt>Interest paid to date</dt><dd>${$(g.interestPaid)}</dd><dt>Total paid to date</dt><dd>${$(g.totalPaid)}</dd>
+      <dt>Next payment</dt><dd>${g.next?`<b>${$(g.next.open)}</b> due ${fmtD(g.next.due)}`:'—'}</dd>
+      <dt>Past due</dt><dd>${g.pastDueAmt?`<span style="color:var(--bad)">${$(g.pastDueAmt)}</span>`:'None'}</dd></dl></div></div>
+      <div class="card"><h3>How to pay</h3><p style="margin:0">${esc(ld.remit)} Pay this loan separately from any other loan, and include the statement number as the reference.</p>
+      ${l.assignment==='pending'?`<p class="small muted">This loan was made by AHE and is being assigned to AEV. Until you receive notice that the assignment is complete, continue to pay AHE.</p>`:''}</div>`;
+  } else if (tab==='schedule' && !g.rows.length){
+    body = `<div class="card"><p style="margin:0">${esc(structureText(l))}</p><p class="muted">Your full payment schedule appears here once the loan closes and funds are disbursed.</p></div>`;
+  } else if (tab==='schedule'){
+    const last = g.rows.length-1, tot = k => g.rows.reduce((t,r)=>t+r[k],0);
+    body = `<div class="card"><p class="small muted" style="margin-top:0">${esc(structureText(l))} Every scheduled payment through the end of the loan is listed below.</p>
+    <table><tr><th>#</th><th>Due</th><th>Covers</th><th class="n">Interest</th><th class="n">Principal</th><th class="n">Payment</th><th class="n">Paid</th><th class="n">Balance after</th><th>Status</th></tr>
+    ${(()=>{ let bal = g.disbursed; return g.rows.map((r,i)=>{ bal -= r.principal; return `<tr${i===last&&r.principal>0?' style="background:var(--goldbg)"':''}><td>${i+1}</td><td>${fmtD(r.due)}</td><td class="small">${esc(r.period)}${r.days?` (${r.days} days)`:''}</td><td class="n">${$(r.interest)}</td><td class="n">${$(r.principal)}${i===last&&r.principal>0?'<div class="small muted">final / balloon</div>':''}</td><td class="n"><b>${$(r.total)}</b></td><td class="n">${r.paid?$(r.paid):'—'}</td><td class="n">${$(Math.max(0,bal))}</td><td>${rowPill(r)}</td></tr>`; }).join(''); })()}
+    <tr><th colspan=3>Total over the life of the loan</th><th class="n">${$(tot('interest'))}</th><th class="n">${$(tot('principal'))}</th><th class="n">${$(tot('total'))}</th><th class="n">${$(tot('paid'))}</th><th></th><th></th></tr></table>
+    <p class="small muted">Interest is figured on the actual days in each period on a 365-day year. Amounts can change if payments arrive late or principal is paid early.</p></div>`;
+  } else if (tab==='payments'){
+    let run = 0;
+    body = `<div class="card"><table><tr><th>Date received</th><th class="n">Amount</th><th>Method</th><th class="n">Total paid to date</th></tr>
+    ${g.pays.map(p=>{ run += p.amount; return `<tr><td>${fmtD(p.date)}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method||'')}</td><td class="n">${$(run)}</td></tr>`; }).join('') || '<tr><td colspan=4 class="muted">No payments recorded yet.</td></tr>'}</table>
+    <p class="small muted">Payments are applied to the oldest amount due first, interest before principal.${g.credit>2?` You have ${$(g.credit)} in credit, applied to your next payment.`:''}</p></div>`;
+  } else {
+    const up = g.rows.map((r,i)=>({r,i})).filter(({r})=>r.state!=='paid').slice(0,3);
+    const sent = DB.invoices.filter(x=>x.loanId===id).sort((a,c)=>T(c.due||c.sent)-T(a.due||a.sent));
+    body = `<div class="card"><h3>Upcoming statements</h3><table><tr><th>Statement</th><th>Due</th><th class="n">Amount</th><th>Status</th><th></th></tr>
+    ${up.map(({r,i})=>`<tr><td>${esc(invNum(l,r))}</td><td>${fmtD(r.due)}</td><td class="n">${$(r.open)}</td><td>${rowPill(r)}</td><td><a class="btn sm" href="${B}statement/${id}/${i}">View / print</a></td></tr>`).join('') || '<tr><td colspan=5 class="muted">Nothing due.</td></tr>'}</table></div>
+    <div class="card"><h3>Statements emailed to you</h3><table><tr><th>Statement</th><th>Due</th><th class="n">Amount</th><th>Emailed</th></tr>
+    ${sent.map(x=>`<tr><td>${esc(x.number)}</td><td>${fmtD(x.due)}</td><td class="n">${x.amount!=null?$(x.amount):'—'}</td><td>${fmtD(x.sent)}</td></tr>`).join('') || '<tr><td colspan=4 class="muted">None yet.</td></tr>'}</table></div>`;
+  }
+  return head + body;
+}
+function vMyStatement(B, lid, idx){
+  const l = byId(DB.loans,lid); if (!l) return 'Not found';
+  const g = ledger(l), r = g.rows[+idx]; if (!r) return 'Not found';
+  const x = invItems(r.due.slice(0,7)).find(y => y.l.id===lid && y.i===+idx) || { l, g, r, i:+idx, num:invNum(l,r), prior:0, b:borrower(l.borrowerId) };
+  return `<div class="noprint row" style="margin-bottom:12px"><a href="${B}loan/${lid}/statements">← Statements</a><button class="btn pri" onclick="print()">Print / save PDF</button></div>${invoiceHTML(x)}`;
+}
 
 /* ---------- views ---------- */
 function vDash(){
@@ -683,9 +785,27 @@ function vBorrower(id){
   return `<div class="small"><a href="#/borrowers">Borrowers</a> /</div><div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2><button class="btn" onclick="editBorrower('${id}')">Edit</button></div>
   <div class="grid g2"><div class="card"><dl class="kv"><dt>Type</dt><dd>${esc(b.type)}</dd><dt>Contact</dt><dd>${esc(b.contact)||'—'}</dd><dt>Email</dt><dd>${esc(b.email)||'—'}</dd><dt>Billing email</dt><dd>${esc(b.billingEmail||b.email)||'<span class="muted">none (statements cannot be emailed)</span>'}</dd><dt>Phone</dt><dd>${esc(b.phone)||'—'}</dd><dt>Address</dt><dd>${esc(b.address)}</dd><dt>Notes</dt><dd>${esc(b.notes)}</dd></dl></div>
   <div class="card"><h3>Loans</h3><table>${ls.map(l=>{const g=ledger(l);return `<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${loanHealth(l,g)}</td></tr>`}).join('')}</table></div></div>
+  <div class="card"><h3>Borrower portal access</h3><p class="small muted" style="margin-top:0">Borrowers can sign in to see only their own loans, schedule, payments and statements. Internal notes and flags are never shown.</p>
+    <div id="bpa-${id}" class="small muted">${CLOUD?'Loading…':'Available on the live portal.'}</div>
+    <div class="row" style="margin-top:8px"><a class="btn" href="#/as/${id}">Preview as borrower</a>${CLOUD&&canEdit()?`<button class="btn" onclick="inviteBorrower('${id}')">Invite to portal…</button>`:''}</div></div>
   <div class="card"><h3>Development services sessions</h3>${sessionsTable(DB.sessions.filter(s=>s.borrowerId===id))}<button class="btn" style="margin-top:8px" onclick="addSession('${id}')">Log session</button></div>`;
 }
 
+async function loadPortalAccess(id){
+  const el = document.getElementById('bpa-'+id); if (!el || !CLOUD) return;
+  const [u, i] = await Promise.all([sb.from('borrower_users').select('email,created_at').eq('borrower_id',id), sb.from('borrower_invites').select('email,invited_at').eq('borrower_id',id)]);
+  const users = u.data||[], inv = (i.data||[]).filter(x=>!users.some(y=>y.email.toLowerCase()===x.email.toLowerCase()));
+  el.innerHTML = users.map(x=>`${pill('Active','p-ok')} ${esc(x.email)}`).join('<br>') + (users.length&&inv.length?'<br>':'') + inv.map(x=>`${pill('Invited '+fmtD(x.invited_at.slice(0,10)),'p-mute')} ${esc(x.email)}`).join('<br>') || 'No portal accounts yet.';
+}
+async function inviteBorrower(id){
+  const b = byId(DB.borrowers,id);
+  const email = prompt(`Invite someone from ${b.name} to the borrower portal.\n\nThey will get an email with a link to set a password, and will see only ${b.name}'s loans.\n\nEmail address:`, b.billingEmail||b.email||'');
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return;
+  if (!confirm(`Send a portal invitation to ${email.trim()} now?`)) return;
+  const { data, error } = await sb.functions.invoke('invite-borrower', { body: { borrowerId: id, email: email.trim() } });
+  let m = error ? error.message : (data.message || 'Invitation sent.'); if (error){ try { m = (await error.context.json()).error || m; } catch(e){} }
+  alert(m); loadPortalAccess(id);
+}
 function vProducts(){
   return `<h2>Loan products</h2><p class="muted">${esc(DB.productNotes)}</p>
   <div class="grid g2">${DB.products.map(p=>`<div class="card"><h3>${esc(p.name)}</h3><dl class="kv">
@@ -705,7 +825,7 @@ function vSettings(){
     <label>Send statements this many days before the due date<input type="number" min="0" max="30" value="${INV().leadDays}" onchange="DB.invoicing=Object.assign(INV(),{leadDays:+this.value});save();render()"></label>
     <label>CC on every statement email (e.g. accounting)<input value="${esc(INV().cc)}" onchange="DB.invoicing=Object.assign(INV(),{cc:this.value.trim()});save()"></label>
     <label>Sender name<input value="${esc(INV().fromName||'Alliance for Economic Vitality')}" onchange="DB.invoicing=Object.assign(INV(),{fromName:this.value.trim()});save()"></label>
-    <label>Replies go to (a mailbox staff read)<input type="email" value="${esc(INV().replyTo||'')}" onchange="DB.invoicing=Object.assign(INV(),{replyTo:this.value.trim()});save()"></label>
+    <label>Replies go to (one or more addresses, comma separated)<input value="${esc(INV().replyTo||'')}" onchange="DB.invoicing=Object.assign(INV(),{replyTo:this.value.trim()});save()"></label>
     <label style="grid-column:1/-1">Email sign-off<input value="${esc(INV().signature)}" onchange="DB.invoicing=Object.assign(INV(),{signature:this.value});save()"></label></form></div>
   <div class="card"><h3>Lenders and payment instructions</h3>${DB.lenders.map((l,i)=>`<form class="f" onsubmit="return false" style="margin-bottom:14px"><label>Lender<input value="${esc(l.name)}" disabled></label><label>Bank<input value="${esc(l.bank)}" onchange="DB.lenders[${i}].bank=this.value;save()"></label><label style="grid-column:1/-1">Remittance text on invoices<textarea onchange="DB.lenders[${i}].remit=this.value;save()">${esc(l.remit)}</textarea></label></form>`).join('')}</div>`;
 }
