@@ -59,6 +59,7 @@ dialog::backdrop{background:rgba(20,30,40,.4)}
 .login ul{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:12px;max-width:440px}
 .login li{display:flex;gap:12px;align-items:flex-start;color:#eef6e7}.login li b{color:#fff}
 .login li i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--brand);margin-top:6px;box-shadow:0 0 0 4px rgba(133,197,81,.25)}
+.login .donate{display:inline-flex;align-items:center;gap:8px;margin-top:32px;background:var(--gold);color:#1f3d17;font-weight:700;padding:11px 20px;border-radius:999px;align-self:flex-start;position:relative;z-index:1}.login .donate:hover{background:#e0ad2a;text-decoration:none}
 .login .foot{margin-top:auto;padding-top:40px;font-size:12px;color:#a9c79a}
 .login .formside{display:flex;align-items:center;justify-content:center;padding:40px 24px;background:var(--bg)}
 .login .formcard{width:100%;max-width:400px;background:#fff;border:1px solid var(--line);border-top:4px solid var(--gold);border-radius:12px;padding:28px}
@@ -188,6 +189,7 @@ function loginShell(inner){
     <li><i></i><div><b>Community development loans</b> for housing and commercial projects</div></li>
     <li><i></i><div><b>Bridge loans</b> that keep good projects moving</div></li>
     <li><i></i><div><b>Coaching with every loan</b>, through development services</div></li></ul>
+    <a class="donate" href="https://alliancehealthequity.org/donate/" target="_blank" rel="noopener">♥ Donate to support this work</a>
     <div class="foot">An initiative of the Alliance for Health Equity · Working toward CDFI certification</div></section>
     <section class="formside"><div class="formcard">${inner}</div></section></div>`;
 }
