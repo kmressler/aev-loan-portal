@@ -270,7 +270,10 @@ async function mount(){
     if (!document.getElementById('cm-map')) return;
     if (CM.map){ CM.st.view = [CM.map.getCenter(), CM.map.getZoom()]; CM.map.remove(); CM.map = null; }
     const m = CM.map = L.map(el, { zoomControl:true, preferCanvas:false });
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom:19, subdomains:'abcd', attribution:'&copy; OpenStreetMap contributors &copy; CARTO · Data: U.S. Census Bureau' }).addTo(m);
+    const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_';
+    L.tileLayer(esri + 'Base/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, maxNativeZoom:16, attribution:'Basemap &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors · Data: U.S. Census Bureau' }).addTo(m);
+    m.createPane('cmLabels'); m.getPane('cmLabels').style.zIndex = 450; m.getPane('cmLabels').style.pointerEvents = 'none';
+    L.tileLayer(esri + 'Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, maxNativeZoom:16, pane:'cmLabels' }).addTo(m);
     if (CM.st.view) m.setView(CM.st.view[0], CM.st.view[1]); else m.setView(HOME.center, HOME.zoom);
     m.on('click', ev => { if (CM.placing) placeAt(ev.latlng); });
     CM.legend = L.control({ position:'bottomright' }); CM.legend.onAdd = () => { const d = L.DomUtil.create('div','cm-leg'); d.id = 'cm-leg'; return d; }; CM.legend.addTo(m);
@@ -364,7 +367,7 @@ function restyleOne(l){
   let fill = null;
   if (ind.cat){ const c = cdfi(tracts()?.get(p.GEOID.slice(0,11)), b); fill = c ? CAT[c.cat] : null; }
   else { const r = cur()?.get(p.GEOID); fill = r ? colorFor(ind.f(r, b, p)) : null; }
-  l.setStyle({ fillColor: fill || '#cfd3d8', fillOpacity: fill ? CM.st.opacity : .25, weight: sel ? 3 : .6, color: sel ? '#b42318' : '#ffffff' });
+  l.setStyle({ fillColor: fill || '#cfd3d8', fillOpacity: fill ? CM.st.opacity : .15, weight: sel ? 3 : fill ? .6 : .8, color: sel ? '#b42318' : fill ? '#ffffff' : '#7a8594' });
   if (sel) l.bringToFront();
 }
 function legend(){
