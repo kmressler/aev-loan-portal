@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AEV Loan Portal</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--muted:#667085;--line:#e4e7ec;--accent:#3a7426;--accent2:#eef6e7;--brand:#85c551;--gold:#c9971c;--goldbg:#fbf3dc;--deep:#1f3d17;--ok:#1a7f4b;--okbg:#e6f4ec;--warn:#9a6700;--warnbg:#fff4d6;--bad:#b42318;--badbg:#fdecea;--ahe:#561f56;--ahebg:#f4ecf4}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+header{background:var(--deep);border-bottom:3px solid var(--gold);color:#fff;padding:0 20px;display:flex;align-items:center;gap:24px;position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0;padding:14px 0;white-space:nowrap}header h1 span{color:#e9cf7f;font-weight:500}
+header nav{display:flex;gap:4px;flex-wrap:wrap}
+header nav a{color:#d6e8c8;padding:14px 10px;display:block}
+header nav a.on{color:#fff;box-shadow:inset 0 -3px 0 var(--brand)}
+header .asof{margin-left:auto;font-size:12px;color:#e9cf7f;white-space:nowrap}
+main{max-width:1200px;margin:0 auto;padding:20px}
+h2{font-size:20px;margin:4px 0 14px}h3{font-size:15px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.grid{display:grid;gap:16px}.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.kpi .v{font-size:24px;font-weight:650;color:var(--deep)}.kpi{border-top:3px solid var(--brand)}.kpi:nth-child(2n){border-top-color:var(--gold)}.kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}.kpi .s{color:var(--muted);font-size:12px;margin-top:4px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:#fafbfc}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.p-ok{background:var(--okbg);color:var(--ok)}.p-warn{background:var(--warnbg);color:var(--warn)}.p-bad{background:var(--badbg);color:var(--bad)}.p-info{background:var(--accent2);color:var(--accent)}.p-ahe{background:var(--ahebg);color:var(--ahe)}.p-mute{background:#f0f1f3;color:var(--muted)}
+.flag{border-left:3px solid var(--warn);background:var(--warnbg);padding:6px 10px;margin:6px 0;border-radius:4px;font-size:13px}
+.flag.policy{border-color:var(--bad);background:var(--badbg)}.flag.done{border-color:var(--ok);background:var(--okbg)}
+.muted{color:var(--muted)}.small{font-size:12px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:7px;cursor:pointer;font:inherit;color:var(--ink)}
+.btn:hover{background:#f3f5f8}.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}.btn.pri:hover{background:#2d5c1d}.btn.sm{padding:3px 8px;font-size:12px}
+dl.kv{display:grid;grid-template-columns:180px 1fr;gap:6px 12px;margin:0}dl.kv dt{color:var(--muted)}dl.kv dd{margin:0}
+form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
+form.f label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid #cdd3dc;border-radius:6px;background:#fff;color:var(--ink)}
+textarea{min-height:60px}
+.check{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px dashed var(--line)}
+.check input{margin-top:3px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs a{padding:8px 12px;color:var(--muted)}.tabs a.on{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
+dialog{border:none;border-radius:12px;padding:20px;max-width:640px;width:92%;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(20,30,40,.4)}
+.inv{max-width:760px;margin:0 auto;background:#fff;padding:36px;border:1px solid var(--line)}
+.inv h1{font-size:22px;margin:0;color:var(--deep)}.inv{border-top:6px solid var(--brand)}
+.banner{background:var(--goldbg);border:1px solid #e6c766;color:#6b4d00;padding:8px 12px;border-radius:8px;margin-bottom:14px;font-size:13px}
+@media print{header,.noprint{display:none!important}main{padding:0}.inv{border:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<header class="noprint">
+  <h1>Alliance for Economic Vitality <span>· Loan Portal</span></h1>
+  <nav id="nav"></nav>
+  <div class="asof" id="asof"></div>
+</header>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+
+<script>
+"use strict";
+/* =====================================================================
+   AEV Loan Portal, v1 (local prototype)
+   Data is kept in this browser (localStorage). Export/Import on Settings.
+   Every value marked {confirm} in the seed is a guess or an open item.
+   ===================================================================== */
+
+const STORE_KEY = 'aev-portal-v1';
+const GRACE_DAYS = 10; // Looker Books agreement s.11(a); H2O/CHDC terms to confirm
+
+/* ---------- date + money helpers (all dates are ISO yyyy-mm-dd, UTC) ---------- */
+const T = s => { const [y,m,d] = s.split('-').map(Number); return Date.UTC(y, m-1, d); };
+const iso = t => new Date(t).toISOString().slice(0,10);
+const todayISO = () => { const n = new Date(); return iso(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())); };
+const days = (a,b) => Math.round((T(b)-T(a))/864e5);
+const firstOfNext = s => { const [y,m] = s.split('-').map(Number); return iso(Date.UTC(y, m, 1)); };
+const addMonths1st = (s,n) => { const [y,m] = s.split('-').map(Number); return iso(Date.UTC(y, m-1+n, 1)); };
+const isFirst = s => s.endsWith('-01');
+const cents = x => Math.round(x*100);
+const $ = c => (c<0?'−':'') + '$' + (Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const $0 = c => '$' + Math.round(c/100).toLocaleString('en-US');
+const fmtD = s => s ? new Date(T(s)).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'}) : '—';
+const mon = s => new Date(T(s)).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',year:'numeric'});
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = p => p + '_' + Math.random().toString(36).slice(2,9);
+
+/* ---------- seed data from the uploaded files (Dec 2026) ---------- */
+function seed(){ return { version:1, lenders:[], products:[], productNotes:'', borrowers:[], loans:[], payments:[], sessions:[], invoices:[] }; } // hosted build: data lives in Supabase
+
+/* ---------- state ---------- */
+/* ---------- storage: local (this browser) or cloud (Supabase) ---------- */
+const CONFIG = { supabaseUrl: 'https://scpdmtdcirsutalgcwlu.supabase.co', supabaseKey: 'sb_publishable_gvS5IFfaaEVWKzFeim8VFg_g5HRjhZU' };   // filled in for the hosted version
+const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
+const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices'];
+const SKIP = new Set(['created_at','updated_at','created_by']);
+const snake = k => k.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
+const camel = k => k.replace(/_([a-z])/g, (_,c) => c.toUpperCase());
+const rowOut = o => { const r = {}; for (const [k,v] of Object.entries(o)) if (v !== undefined) r[snake(k)] = v === '' ? null : v; return r; };
+const rowIn = r => { const o = {}; for (const [k,v] of Object.entries(r)) if (!SKIP.has(k)) o[camel(k)] = v; return o; };
+let sb = null, ME = null, SNAP = {}, LOADED_AT = 0, saving = Promise.resolve();
+let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], productNotes:'' } : load();
+function load(){ try { const s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){} return seed(); }
+function save(){
+  if (!CLOUD){ localStorage.setItem(STORE_KEY, JSON.stringify(DB)); return; }
+  saving = saving.then(sync).catch(e => { setStatus('Not saved: ' + (e.message||e), true); console.error(e); });
+}
+function setStatus(t, bad){ const el = document.getElementById('sync'); if (el){ el.textContent = t; el.style.color = bad ? '#ffb4a8' : ''; } }
+async function cloudLoad(){
+  for (const t of TABLES){
+    const { data, error } = await sb.from(t).select('*'); if (error) throw error;
+    DB[t] = data.map(rowIn);
+    SNAP[t] = new Map(DB[t].map(o => [o.id, JSON.stringify(rowOut(o))]));
+  }
+  const { data } = await sb.from('settings').select('*').eq('key','product_notes').maybeSingle();
+  DB.productNotes = data?.value?.text || '';
+  LOADED_AT = Date.now();
+}
+async function sync(){
+  setStatus('Saving…');
+  for (const t of TABLES){
+    const ups = DB[t].map(rowOut).filter(r => SNAP[t].get(r.id) !== JSON.stringify(r));
+    if (ups.length){ const { error } = await sb.from(t).upsert(ups); if (error) throw error; ups.forEach(r => SNAP[t].set(r.id, JSON.stringify(r))); }
+  }
+  for (const t of TABLES.slice().reverse()){
+    const keep = new Set(DB[t].map(o => o.id)), gone = [...SNAP[t].keys()].filter(id => !keep.has(id));
+    if (gone.length){ const { error } = await sb.from(t).delete().in('id', gone); if (error) throw error; gone.forEach(id => SNAP[t].delete(id)); }
+  }
+  setStatus('All changes saved');
+}
+async function cloudStart(){
+  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { ME = null; render(); } });
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) await afterSignIn(session.user); else render();
+  window.addEventListener('focus', async () => { if (ME && Date.now() - LOADED_AT > 60000){ await saving; await cloudLoad(); render(); } });
+}
+async function afterSignIn(user){
+  const { data: staff } = await sb.from('staff').select('*').eq('user_id', user.id).maybeSingle();
+  ME = { user, staff };
+  if (staff){ setStatus('Loading…'); await cloudLoad(); setStatus('Up to date'); }
+  render();
+}
+async function signIn(form){
+  const email = form.email.value.trim(), pw = form.password.value, msg = document.getElementById('loginmsg');
+  msg.textContent = 'Signing in…';
+  if (pw){ const { data, error } = await sb.auth.signInWithPassword({ email, password: pw }); if (error){ msg.textContent = error.message; return false; } await afterSignIn(data.user); }
+  else { const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } }); msg.textContent = error ? error.message : 'Check your email for a sign-in link.'; }
+  return false;
+}
+function vLogin(){
+  if (ME && !ME.staff) return `<div class="card" style="max-width:440px;margin:40px auto"><h3>Waiting for approval</h3><p>You're signed in as ${esc(ME.user.email)}, but this account hasn't been given access to the portal yet. Ask an administrator to add you.</p><button class="btn" onclick="sb.auth.signOut()">Sign out</button></div>`;
+  return `<div class="card" style="max-width:440px;margin:40px auto"><h3>Sign in</h3><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
+    <label>Email<input name="email" type="email" required autocomplete="username"></label>
+    <label>Password <span class="small">(leave blank to get an email link instead)</span><input name="password" type="password" autocomplete="current-password"></label>
+    <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted"></div></form></div>`;
+}
+const canEdit = () => !CLOUD || (ME && ME.staff && ME.staff.role !== 'viewer');
+const byId = (arr,id) => arr.find(x => x.id === id);
+const borrower = id => byId(DB.borrowers, id) || {name:'?'};
+const product = id => byId(DB.products, id);
+const lender = id => byId(DB.lenders, id) || {short:id, name:id};
+let TODAY = todayISO();
+
+/* ---------- schedule engines ---------- */
+// Interest only, actual/365 every month, interest for month M due the 1st of M+1,
+// last period counts through maturity day and is due on maturity with principal.
+function schedIO(l){
+  const P = l.amount, r = l.rate/100, rows = [];
+  let cur = l.interestStart;
+  while (T(cur) <= T(l.maturity)){
+    const nf = firstOfNext(cur);
+    const last = T(nf) > T(l.maturity);
+    const d = last ? days(cur, l.maturity) + 1 : days(cur, nf);
+    rows.push({ due: last ? l.maturity : nf, period: mon(cur), days:d, interest: cents(P/100*r*d/365), principal: last ? P : 0 });
+    if (last) break; cur = nf;
+  }
+  if (l.schedule.combineStub && rows.length > 1 && !isFirst(l.interestStart)){
+    const a = rows.shift(); rows[0].interest += a.interest; rows[0].days += a.days;
+    rows[0].period = a.period.split(' ')[0] + '–' + rows[0].period;
+  }
+  return rows;
+}
+// Looker Books style line: interest only for N payments, then level payments
+// amortizing over M months, balloon on payment #total. Full months 1/12 of rate,
+// partial months actual/365. Advances after the 6th payment are not yet re-amortized.
+function schedLine(l, closingOverride){
+  const close = closingOverride || l.closingDate; if (!close) return [];
+  const adv = l.advances.length ? l.advances.slice().sort((a,b)=>T(a.date)-T(b.date)) : [{date:close, amount:l.firstAdvance}];
+  const r = l.rate/100, s = l.schedule, first = firstOfNext(close), rows = [];
+  const drawnBy = dt => adv.filter(a => T(a.date) <= T(dt)).reduce((t,a)=>t+a.amount,0);
+  let repaid = 0, pmt = 0, start = close;
+  for (let k=1; k<=s.totalPayments; k++){
+    const due = addMonths1st(first, k-1);
+    const mid = adv.filter(a => T(a.date) > T(start) && T(a.date) < T(due));
+    let bal = drawnBy(start) - repaid, interest;
+    if (isFirst(start) && !mid.length) interest = cents(bal/100*r/12);          // full calendar month
+    else {                                                                    // partial month: actual/365 by segment
+      let t0 = start, acc = 0;
+      for (const a of mid.concat([{date:due, amount:0}])){ acc += bal/100*r*days(t0,a.date)/365; bal += a.amount; t0 = a.date; }
+      interest = cents(acc);
+    }
+    bal = drawnBy(due) - repaid;
+    let principal = 0;
+    if (k > s.ioPayments){
+      if (k === s.ioPayments+1){ const i = r/12, n = s.amortMonths; pmt = Math.round(bal * i / (1 - Math.pow(1+i, -n))); }
+      principal = k === s.totalPayments ? bal : Math.min(bal, pmt - interest);
+    }
+    rows.push({ due, period: k===1 ? fmtD(close)+' to '+fmtD(due) : mon(start), days: days(start,due), interest, principal, n:k });
+    repaid += principal; start = due;
+  }
+  return rows;
+}
+function schedule(l, opt){
+  if (l.schedule.type === 'io_balloon' && l.interestStart && l.maturity) return schedIO(l);
+  if (l.schedule.type === 'line_io_amort') return schedLine(l, opt && opt.closing);
+  return [];
+}
+
+/* ---------- payment application ---------- */
+// Payments are applied in date order to installments in due-date order, interest
+// first then principal (Looker note s.2; assumed for the H2O and CHDC loans).
+const TOL = 2; // cents: differences of 1-2 cents treated as paid (flagged on the loan)
+function ledger(l){
+  const rows = schedule(l).map(r => ({...r, paidI:0, paidP:0}));
+  const pays = DB.payments.filter(p => p.loanId === l.id).sort((a,b)=>T(a.date)-T(b.date));
+  let credit = 0;
+  for (const p of pays){
+    let amt = p.amount;
+    for (const r of rows){
+      if (amt <= 0) break;
+      const ni = r.interest - r.paidI; if (ni > 0){ const x = Math.min(ni, amt); r.paidI += x; amt -= x; }
+      const np = r.principal - r.paidP; if (np > 0 && amt > 0){ const x = Math.min(np, amt); r.paidP += x; amt -= x; }
+    }
+    credit += amt;
+  }
+  for (const r of rows){
+    r.total = r.interest + r.principal; r.paid = r.paidI + r.paidP; r.open = r.total - r.paid;
+    if (r.open <= TOL) { r.state = 'paid'; r.open = 0; }
+    else if (T(r.due) < T(TODAY)) { const dpd = days(r.due, TODAY); r.dpd = dpd; r.state = dpd > GRACE_DAYS ? 'late' : 'grace'; }
+    else if (r.paid > 0) r.state = 'partial';
+    else r.state = days(TODAY, r.due) <= 30 ? 'upcoming' : 'scheduled';
+  }
+  const disbursed = l.advances.reduce((t,a)=>t+a.amount,0);
+  const princPaid = rows.reduce((t,r)=>t+r.paidP,0);
+  const totalPaid = pays.reduce((t,p)=>t+p.amount,0);
+  const pastDue = rows.filter(r => r.state==='grace'||r.state==='late');
+  const next = rows.find(r => r.open > 0 && T(r.due) >= T(TODAY));
+  return { rows, pays, credit, disbursed, principal: disbursed - princPaid, totalPaid,
+    pastDue, pastDueAmt: pastDue.reduce((t,r)=>t+r.open,0), next,
+    interestPaid: rows.reduce((t,r)=>t+r.paidI,0) };
+}
+
+/* ---------- policy checks against the adopted product ---------- */
+function policy(l){
+  const p = product(l.productId), out = []; if (!p) return out;
+  const A = l.amount/100;
+  if (A < p.minAmt || A > p.maxAmt) out.push(`Amount $${A.toLocaleString()} is outside the ${p.name} range ($${p.minAmt.toLocaleString()}–$${p.maxAmt.toLocaleString()}).`);
+  if (l.rate != null && (l.rate < p.rateMin || l.rate > p.rateMax)) out.push(`Rate ${l.rate}% is outside ${p.rateMin}–${p.rateMax}%.`);
+  if (l.fee != null){ const pct = l.fee/l.amount*100; if (pct < p.feeMinPct - 1e-9 || pct > p.feeMaxPct + 1e-9) out.push(`Fee ${$(l.fee)} is ${pct.toFixed(2)}% of the commitment; product range is ${p.feeMinPct}–${p.feeMaxPct}%.`); if (l.fee/100 < p.feeFloor) out.push(`Fee is below the $${p.feeFloor} minimum.`); }
+  let term = null;
+  if (l.closingDate && l.maturity) term = Math.round(days(l.closingDate, l.maturity)/30.44);
+  else if (l.schedule.type === 'line_io_amort') term = l.schedule.totalPayments;
+  if (term != null && (term < p.minTerm || term > p.maxTerm)) out.push(`Term of about ${term} months is outside ${p.minTerm}–${p.maxTerm} months.`);
+  return out;
+}
+
+/* ---------- labels ---------- */
+const ASSIGN = { originated:['AEV originated','p-info'], pending:['Assignment approved, not executed','p-warn'], assigned:['Assigned to AEV','p-ok'], retained:['Kept at AHE','p-ahe'] };
+const STATUS = { inquiry:'Inquiry', application:'Application', underwriting:'Underwriting', approved:'Approved', closing:'Closing', active:'Active', paidoff:'Paid off', default:'Default', chargedoff:'Charged off' };
+const STATE = { paid:['Paid','p-ok'], partial:['Partly paid','p-warn'], upcoming:['Due soon','p-info'], scheduled:['Scheduled','p-mute'], grace:['Past due','p-warn'], late:['Past due','p-bad'] };
+const pill = (t,c) => `<span class="pill ${c}">${esc(t)}</span>`;
+const lenderPill = id => pill(id, id==='AHE'?'p-ahe':'p-info');
+function loanHealth(l, g){
+  if (l.status !== 'active') return pill(STATUS[l.status]||l.status,'p-mute');
+  if (g.pastDue.some(r=>r.state==='late')) return pill(`${Math.max(...g.pastDue.map(r=>r.dpd))} days past due`,'p-bad');
+  if (g.pastDue.length) return pill(`${Math.max(...g.pastDue.map(r=>r.dpd))} days past due`,'p-warn');
+  if (!g.rows.length) return pill('Terms needed','p-warn');
+  return pill('Current','p-ok');
+}
+
+/* ---------- router ---------- */
+const ROUTES = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
+function nav(){
+  const h = location.hash || '#/';
+  document.getElementById('nav').innerHTML = ROUTES.map(([r,t]) => `<a href="${r}" class="${(r==='#/'?h==='#/'||h==='':h.startsWith(r))?'on':''}">${t}</a>`).join('');
+  document.getElementById('asof').innerHTML = 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
+}
+function render(){
+  TODAY = todayISO(); nav();
+  const h = (location.hash || '#/').slice(1).split('/').filter(Boolean);
+  const app = document.getElementById('app');
+  const v = h[0]||'';
+  if (CLOUD && !(ME && ME.staff)) { app.innerHTML = sb ? vLogin() : '<p class="muted">Loading…</p>'; return; }
+  try {
+    app.innerHTML =
+      v==='' ? vDash() :
+      v==='loans' ? (h[1] ? vLoan(h[1], h[2]) : vLoans()) :
+      v==='payments' ? vPayments() :
+      v==='invoices' ? (h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
+      v==='borrowers' ? (h[1] ? vBorrower(h[1]) : vBorrowers()) :
+      v==='products' ? vProducts() :
+      v==='settings' ? vSettings() : '<p>Not found</p>';
+  } catch(e){ app.innerHTML = `<div class="card"><b>Something went wrong.</b><pre>${esc(e.stack)}</pre></div>`; console.error(e); }
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange', render);
+
+/* ---------- views ---------- */
+function vDash(){
+  const L = DB.loans.map(l => ({l, g:ledger(l)}));
+  const act = L.filter(x => x.l.status==='active');
+  const out = lid => act.filter(x=>x.l.lender===lid).reduce((t,x)=>t+x.g.principal,0);
+  const pd = act.flatMap(x => x.g.pastDue.map(r => ({...x, r})));
+  const soon = act.flatMap(x => x.g.rows.filter(r => r.open>0 && T(r.due)>=T(TODAY) && days(TODAY,r.due)<=45).map(r=>({...x,r}))).sort((a,b)=>T(a.r.due)-T(b.r.due));
+  const next30 = act.flatMap(x => x.g.rows.filter(r => r.open>0 && T(r.due)>=T(TODAY) && days(TODAY,r.due)<=30)).reduce((t,r)=>t+r.open,0);
+  const maturing = act.filter(x => x.l.maturity && days(TODAY,x.l.maturity) <= 180 && days(TODAY,x.l.maturity) >= 0);
+  const noSession = DB.loans.filter(l => ['active','closing'].includes(l.status) && !DB.sessions.some(s => s.loanId===l.id || (s.borrowerId===l.borrowerId && !s.loanId)));
+  const flags = DB.loans.reduce((t,l)=>t+l.flags.filter(f=>!f.resolved).length,0);
+  const credits = act.filter(x => x.g.credit>0);
+  return `
+  <h2>Dashboard</h2>
+  <div class="grid g4">
+    <div class="card kpi"><div class="l">Outstanding principal</div><div class="v">${$0(out('AEV')+out('AHE'))}</div><div class="s">${act.length} active loans</div></div>
+    <div class="card kpi"><div class="l">On AEV books</div><div class="v">${$0(out('AEV'))}</div><div class="s">Lender of record AEV</div></div>
+    <div class="card kpi"><div class="l">On AHE books, moving to AEV</div><div class="v">${$0(out('AHE'))}</div><div class="s">Assignment approved, not executed</div></div>
+    <div class="card kpi"><div class="l">Past due</div><div class="v" style="color:${pd.length?'var(--bad)':'var(--ok)'}">${$(pd.reduce((t,x)=>t+x.r.open,0))}</div><div class="s">${pd.length} installment(s) · ${$(next30)} due in next 30 days</div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>Alerts</h3>
+      ${pd.map(x => `<div class="flag ${x.r.state==='late'?'policy':''}"><b>${esc(borrower(x.l.borrowerId).name)}</b> · ${esc(x.l.ref)}: ${$(x.r.open)} due ${fmtD(x.r.due)} is ${x.r.dpd} days past due${x.r.state==='late'?' (past the '+GRACE_DAYS+'-day grace period)':''}. Pay to ${lender(x.l.lender).short}.</div>`).join('')}
+      ${maturing.map(x => `<div class="flag"><b>${esc(borrower(x.l.borrowerId).name)}</b> · ${esc(x.l.ref)}: balloon of ${$(x.g.principal)} due ${fmtD(x.l.maturity)} (${days(TODAY,x.l.maturity)} days). Start the repayment plan conversation.</div>`).join('')}
+      ${noSession.map(l => `<div class="flag"><b>${esc(borrower(l.borrowerId).name)}</b> · ${esc(l.ref)}: no development services session on file. The policy requires one with every loan.</div>`).join('')}
+      ${credits.map(x => `<div class="flag done"><b>${esc(borrower(x.l.borrowerId).name)}</b> · ${esc(x.l.ref)}: overpaid by ${$(x.g.credit)}, held as a credit.</div>`).join('')}
+      ${!pd.length && !maturing.length && !noSession.length ? '<p class="muted">No alerts.</p>':''}
+    </div>
+    <div class="card"><h3>Coming due (next 45 days)</h3>
+      <table><tr><th>Due</th><th>Borrower</th><th>Pay to</th><th class="n">Amount</th></tr>
+      ${soon.map(x => `<tr class="click" onclick="location.hash='#/loans/${x.l.id}'"><td>${fmtD(x.r.due)}</td><td>${esc(borrower(x.l.borrowerId).name)}<div class="small muted">${esc(x.l.ref)} · ${esc(x.r.period)}</div></td><td>${lenderPill(x.l.lender)}</td><td class="n">${$(x.r.open)}</td></tr>`).join('') || '<tr><td colspan=4 class="muted">Nothing due.</td></tr>'}
+      </table>
+      <p class="small muted">Each note is billed and paid separately, to its lender of record.</p>
+    </div>
+  </div>
+  <div class="card"><h3>Pipeline</h3>
+    <table><tr><th>Loan</th><th>Borrower</th><th>Product</th><th class="n">Amount</th><th>Stage</th><th>Next step</th></tr>
+    ${DB.loans.filter(l => !['active','paidoff','chargedoff'].includes(l.status)).map(l => { const nx = (l.checklist||[]).find(c=>!c.done); return `<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${esc(borrower(l.borrowerId).name)}</td><td>${esc(product(l.productId)?.name||'—')}</td><td class="n">${$0(l.amount)}</td><td>${pill(STATUS[l.status],'p-info')}</td><td>${esc(nx?nx.text:'—')}</td></tr>`; }).join('') || '<tr><td colspan=6 class="muted">No loans in the pipeline.</td></tr>'}
+    </table>
+  </div>
+  <div class="card"><h3>Open items to confirm</h3><p class="muted small">${flags} items across all loans are guesses or need a decision. They are listed on each loan page.</p>
+    ${DB.loans.map(l => { const f = l.flags.filter(x=>!x.resolved); return f.length ? `<div style="margin-bottom:6px"><a href="#/loans/${l.id}">${esc(borrower(l.borrowerId).name)} · ${esc(l.ref)}</a> <span class="muted small">${f.length} open</span></div>` : ''; }).join('')}
+  </div>`;
+}
+
+function vLoans(){
+  const rows = DB.loans.map(l => { const g = ledger(l); return `<tr class="click" onclick="location.hash='#/loans/${l.id}'">
+    <td><b>${esc(borrower(l.borrowerId).name)}</b><div class="small muted">${esc(l.ref)}</div></td>
+    <td>${esc(product(l.productId)?.name || '—')}</td>
+    <td>${lenderPill(l.lender)}<div style="margin-top:3px">${pill(...ASSIGN[l.assignment])}</div></td>
+    <td class="n">${$0(l.amount)}</td><td class="n">${l.status==='active'?$(g.principal):'—'}</td>
+    <td class="n">${l.rate!=null?l.rate+'%':'—'}</td><td>${fmtD(l.maturity)}</td>
+    <td>${loanHealth(l,g)}</td><td>${g.next?fmtD(g.next.due)+'<div class="small muted">'+$(g.next.open)+'</div>':'—'}</td></tr>`; }).join('');
+  return `<div class="row" style="justify-content:space-between"><h2>Loans</h2><button class="btn pri" onclick="newLoan()">New loan</button></div>
+  <div class="card"><table><tr><th>Borrower</th><th>Product</th><th>Lender of record</th><th class="n">Amount</th><th class="n">Principal out</th><th class="n">Rate</th><th>Maturity</th><th>Status</th><th>Next due</th></tr>${rows}</table></div>`;
+}
+
+function vLoan(id, tab){
+  const l = byId(DB.loans, id); if (!l) return '<p>Loan not found.</p>';
+  const g = ledger(l), b = borrower(l.borrowerId), p = product(l.productId), pol = policy(l);
+  tab = tab || 'overview';
+  const T_ = (k,t) => `<a href="#/loans/${id}/${k}" class="${tab===k?'on':''}">${t}</a>`;
+  let body = '';
+  if (tab==='overview'){
+    body = `<div class="grid g2"><div class="card"><h3>Terms</h3><dl class="kv">
+      <dt>Borrower</dt><dd><a href="#/borrowers/${b.id}">${esc(b.name)}</a></dd>
+      <dt>Product</dt><dd>${esc(p?.name||'None assigned')}</dd>
+      <dt>Lender of record</dt><dd>${lenderPill(l.lender)} ${esc(lender(l.lender).name)}</dd>
+      <dt>Originated by</dt><dd>${esc(lender(l.origLender).name)}</dd>
+      <dt>Assignment</dt><dd>${pill(...ASSIGN[l.assignment])}</dd>
+      <dt>Stage</dt><dd>${esc(STATUS[l.status])}</dd>
+      <dt>${l.firstAdvance?'Commitment':'Principal'}</dt><dd>${$(l.amount)}${l.firstAdvance?` · first advance ${$(l.firstAdvance)}`:''}</dd>
+      <dt>Rate</dt><dd>${l.rate!=null?l.rate+'% fixed':'To confirm'}</dd>
+      <dt>Fee</dt><dd>${l.fee!=null?$(l.fee)+' (netted from proceeds)':'To confirm'}</dd>
+      <dt>Closing</dt><dd>${fmtD(l.closingDate)}</dd>
+      <dt>Maturity</dt><dd>${l.maturity?fmtD(l.maturity):(l.schedule.type==='line_io_amort'?'84th monthly payment after closing':'To confirm')}</dd>
+      <dt>Repayment</dt><dd>${esc({io_balloon:'Interest only monthly (actual/365), principal at maturity',line_io_amort:'6 interest-only payments, then 78 payments on a 20-year amortization, balloon with the 84th',unknown:'To confirm'}[l.schedule.type])}</dd>
+      <dt>Security</dt><dd>${esc(l.security)}</dd>
+      <dt>Purpose</dt><dd>${esc(l.purpose)}</dd></dl>
+      <div class="row" style="margin-top:12px"><button class="btn" onclick="editLoan('${id}')">Edit terms</button>${l.status==='closing'?`<button class="btn pri" onclick="closeLoan('${id}')">Record closing</button>`:''}</div></div>
+      <div><div class="card"><h3>Position</h3><dl class="kv">
+        <dt>Disbursed</dt><dd>${$(g.disbursed)}</dd><dt>Principal outstanding</dt><dd><b>${$(g.principal)}</b></dd>
+        <dt>Interest received</dt><dd>${$(g.interestPaid)}</dd><dt>Total received</dt><dd>${$(g.totalPaid)}</dd>
+        <dt>Past due</dt><dd>${g.pastDueAmt?`<b style="color:var(--bad)">${$(g.pastDueAmt)}</b>`:'None'}</dd>
+        <dt>Next payment</dt><dd>${g.next?`${$(g.next.open)} on ${fmtD(g.next.due)}`:'—'}</dd>
+        ${g.credit?`<dt>Credit</dt><dd>${$(g.credit)} overpaid</dd>`:''}
+        <dt>Pay to</dt><dd>${esc(lender(l.lender).name)}</dd></dl>
+        ${l.status==='active'?`<div class="row" style="margin-top:12px"><button class="btn pri" onclick="recordPayment('${id}')">Record payment</button></div>`:''}</div>
+      <div class="card"><h3>Policy check against ${esc(p?.name||'product')}</h3>${p ? (pol.length ? pol.map(x=>`<div class="flag policy">${esc(x)}</div>`).join('') : '<div class="flag done">Within the adopted product terms.</div>') : '<p class="muted">No product assigned.</p>'}</div>
+      <div class="card"><h3>Open items</h3>${l.flags.map((f,i)=>`<div class="flag ${f.resolved?'done':f.kind==='policy'?'policy':''}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span>${f.kind==='policy'?'<b>Policy:</b> ':'<b>To confirm:</b> '}${esc(f.text)}</span><button class="btn sm" onclick="toggleFlag('${id}',${i})">${f.resolved?'Reopen':'Resolve'}</button></div></div>`).join('')||'<p class="muted">None.</p>'}
+        <div class="row" style="margin-top:8px"><button class="btn sm" onclick="addFlag('${id}')">Add item</button></div></div></div></div>`;
+  }
+  if (tab==='schedule'){
+    let rows = g.rows, proj = '';
+    if (!rows.length && l.schedule.type==='line_io_amort'){
+      const c = sessionStorage.getItem('proj_'+id) || iso(Date.UTC(+TODAY.slice(0,4), +TODAY.slice(5,7)-1, +TODAY.slice(8,10)+7));
+      rows = schedLine(l, c).map(r=>({...r, paid:0, open:r.interest+r.principal, total:r.interest+r.principal, state:'scheduled'}));
+      proj = `<div class="banner">Not closed yet. Projected schedule for the first ${$(l.firstAdvance)} advance if it closes on <input type="date" value="${c}" onchange="sessionStorage.setItem('proj_${id}',this.value);render()">. Agreement example: $31.25 a month for six full months, then $40.28; the 84th payment is the $40.28 installment plus the remaining balance of about $4,095.92, about $4,136 in all. The first payment covers only the days from closing.</div>`;
+    }
+    const tot = rows.reduce((a,r)=>({i:a.i+r.interest,p:a.p+r.principal,paid:a.paid+(r.paid||0)}),{i:0,p:0,paid:0});
+    body = `<div class="card">${proj}${!rows.length?'<p class="muted">No schedule. Enter the rate, closing date and maturity to generate one.</p>':`
+      <table><tr><th>#</th><th>Due</th><th>Period</th><th class="n">Days</th><th class="n">Interest</th><th class="n">Principal</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Open</th><th>Status</th></tr>
+      ${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${fmtD(r.due)}</td><td>${esc(r.period)}</td><td class="n">${r.days}</td><td class="n">${$(r.interest)}</td><td class="n">${r.principal?$(r.principal):'—'}</td><td class="n">${$(r.total)}</td><td class="n">${r.paid?$(r.paid):'—'}</td><td class="n">${r.open?$(r.open):'—'}</td><td>${pill(STATE[r.state][0]+(r.dpd?` ${r.dpd}d`:''),STATE[r.state][1])}</td></tr>`).join('')}
+      <tr><th colspan=4>Total</th><th class="n">${$(tot.i)}</th><th class="n">${$(tot.p)}</th><th class="n">${$(tot.i+tot.p)}</th><th class="n">${$(tot.paid)}</th><th></th><th></th></tr></table>`}
+      <p class="small muted">Payments apply to the oldest open installment, interest first, then principal. Differences of 1 or 2 cents count as paid.</p></div>`;
+  }
+  if (tab==='payments'){
+    body = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Payments received</h3>${l.status==='active'?`<button class="btn pri" onclick="recordPayment('${id}')">Record payment</button>`:''}</div>
+      <table><tr><th>Date</th><th class="n">Amount</th><th>Method</th><th>Deposited to</th><th>Note</th><th></th></tr>
+      ${g.pays.map(p=>`<tr><td>${fmtD(p.date)}${p.estimated?' <span class="pill p-warn">date assumed</span>':''}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method)}</td><td>${esc(p.depositTo||lender(l.lender).short)}</td><td class="small">${esc(p.note)}</td><td><button class="btn sm" onclick="delPayment('${p.id}')">Delete</button></td></tr>`).join('')||'<tr><td colspan=6 class="muted">No payments.</td></tr>'}
+      </table></div>
+      <div class="card"><h3>Advances</h3><table><tr><th>Date</th><th class="n">Amount</th><th>Note</th></tr>${l.advances.map(a=>`<tr><td>${fmtD(a.date)}</td><td class="n">${$(a.amount)}</td><td class="small">${esc(a.note||'')}</td></tr>`).join('')||'<tr><td colspan=3 class="muted">None yet.</td></tr>'}</table>
+      ${l.status==='active'&&l.firstAdvance?`<button class="btn" style="margin-top:8px" onclick="addAdvance('${id}')">Record advance</button>`:''}</div>`;
+  }
+  if (tab==='process'){
+    const cl = l.checklist||[], done = cl.filter(c=>c.done).length;
+    body = `<div class="card"><h3>${l.assignment==='pending'?'Assignment to AEV':'Closing and servicing'} checklist <span class="muted small">${done} of ${cl.length} done</span></h3>
+      ${cl.map((c,i)=>`<label class="check"><input type="checkbox" ${c.done?'checked':''} onchange="toggleCheck('${id}',${i})"><span>${esc(c.text)}${c.date?` <span class="muted small">(${fmtD(c.date)})</span>`:''}</span></label>`).join('')}
+      <div class="row" style="margin-top:10px"><button class="btn sm" onclick="addCheck('${id}')">Add step</button>
+      ${l.assignment==='pending'?`<button class="btn sm" onclick="markAssigned('${id}')">Mark assignment executed</button>`:''}</div></div>
+      <div class="card"><h3>Development services sessions</h3>${sessionsTable(DB.sessions.filter(s=>s.loanId===id||(!s.loanId&&s.borrowerId===l.borrowerId)))}
+      <button class="btn" style="margin-top:8px" onclick="addSession('${l.borrowerId}','${id}')">Log session</button></div>`;
+  }
+  return `<div class="small"><a href="#/loans">Loans</a> /</div>
+    <div class="row" style="justify-content:space-between"><h2>${esc(b.name)} · ${$0(l.amount)} <span class="muted" style="font-weight:400">${esc(l.ref)}</span></h2><div>${lenderPill(l.lender)} ${loanHealth(l,g)}</div></div>
+    <div class="tabs">${T_('overview','Overview')}${T_('schedule','Payment schedule')}${T_('payments','Payments')}${T_('process','Process & services')}</div>${body}`;
+}
+
+function sessionsTable(ss){
+  return `<table><tr><th>Date</th><th>Participants</th><th>Topics</th><th>Follow-up</th></tr>${ss.sort((a,b)=>T(a.date)-T(b.date)).map(s=>`<tr><td>${fmtD(s.date)}</td><td>${esc(s.participants)}</td><td>${esc(s.topics)}</td><td>${esc(s.followUp)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">No sessions on file.</td></tr>'}</table>`;
+}
+
+function vPayments(){
+  const ps = DB.payments.slice().sort((a,b)=>T(b.date)-T(a.date));
+  const tot = lid => ps.filter(p=>byId(DB.loans,p.loanId)?.lender===lid).reduce((t,p)=>t+p.amount,0);
+  return `<div class="row" style="justify-content:space-between"><h2>Payments</h2><button class="btn pri" onclick="recordPayment()">Record payment</button></div>
+  <div class="grid g4"><div class="card kpi"><div class="l">Received for AEV loans</div><div class="v">${$(tot('AEV'))}</div></div><div class="card kpi"><div class="l">Received for AHE loans</div><div class="v">${$(tot('AHE'))}</div></div></div>
+  <div class="card"><table><tr><th>Date</th><th>Borrower / loan</th><th>Lender of record</th><th class="n">Amount</th><th>Method</th><th>Note</th></tr>
+  ${ps.map(p=>{const l=byId(DB.loans,p.loanId); return `<tr class="click" onclick="location.hash='#/loans/${l.id}/payments'"><td>${fmtD(p.date)}${p.estimated?' <span class="pill p-warn">assumed</span>':''}</td><td>${esc(borrower(l.borrowerId).name)}<div class="small muted">${esc(l.ref)}</div></td><td>${lenderPill(l.lender)}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method)}</td><td class="small">${esc(p.note)}</td></tr>`}).join('')}</table></div>`;
+}
+
+/* invoices: one per scheduled installment, numbered by loan ref + due month */
+function invList(){
+  const out = [];
+  for (const l of DB.loans){ if (l.status!=='active') continue; const g = ledger(l);
+    g.rows.forEach((r,i) => { if (T(r.due) - T(TODAY) > 45*864e5) return; const num = `${l.ref}-${r.due.slice(0,7).replace('-','')}`; const rec = DB.invoices.find(x=>x.number===num)||{}; out.push({l, r, i, num, rec}); }); }
+  return out.sort((a,b)=>T(b.r.due)-T(a.r.due));
+}
+function vInvoices(){
+  const L = invList();
+  return `<h2>Invoices</h2><div class="card"><p class="small muted" style="margin-top:0">One invoice per note per installment, issued in the name of the lender of record. Shows installments due through the next 45 days.</p>
+  <table><tr><th>Invoice</th><th>Borrower</th><th>Lender</th><th>Due</th><th class="n">Amount</th><th>Payment</th><th>Sent</th><th></th></tr>
+  ${L.map(x=>`<tr><td>${esc(x.num)}</td><td>${esc(borrower(x.l.borrowerId).name)}</td><td>${lenderPill(x.l.lender)}</td><td>${fmtD(x.r.due)}</td><td class="n">${$(x.r.total)}</td><td>${pill(STATE[x.r.state][0],STATE[x.r.state][1])}</td><td>${x.rec.sent?fmtD(x.rec.sent):'<span class="muted">—</span>'}</td><td class="row"><a class="btn sm" href="#/invoices/${x.l.id}/${x.i}">Open</a>${x.rec.sent?'':`<button class="btn sm" onclick="markSent('${x.num}','${x.l.id}')">Mark sent</button>`}</td></tr>`).join('')}</table></div>`;
+}
+function vInvoice(lid, idx){
+  const l = byId(DB.loans,lid), g = ledger(l), r = g.rows[+idx], b = borrower(l.borrowerId), ld = lender(l.lender);
+  const num = `${l.ref}-${r.due.slice(0,7).replace('-','')}`;
+  const prior = g.rows.slice(0,+idx).filter(x=>x.state==='grace'||x.state==='late');
+  const priorAmt = prior.reduce((t,x)=>t+x.open,0);
+  return `<div class="noprint row" style="margin-bottom:12px"><a href="#/invoices">← Invoices</a><button class="btn pri" onclick="print()">Print / save PDF</button></div>
+  <div class="inv"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>${esc(ld.name)}</h1><div class="muted">${esc(ld.address)}</div></div><div style="text-align:right"><div style="font-size:20px;font-weight:650">Payment statement</div><div>No. ${esc(num)}</div><div>Due ${fmtD(r.due)}</div></div></div>
+  <hr style="border:none;border-top:1px solid var(--line);margin:20px 0">
+  <div class="grid g2"><div><div class="muted small">BILL TO</div><b>${esc(b.name)}</b><div>${esc(b.contact)}</div><div>${esc(b.address)}</div></div>
+  <div><div class="muted small">LOAN</div><div>${esc(l.ref)} · ${esc(product(l.productId)?.name||'Term loan')}</div><div>Principal outstanding ${$(g.principal)}</div><div>${l.rate}% fixed · matures ${fmtD(l.maturity)}</div></div></div>
+  <table style="margin-top:24px"><tr><th>Description</th><th class="n">Amount</th></tr>
+  <tr><td>Interest, ${esc(r.period)} (${r.days} days)</td><td class="n">${$(r.interest)}</td></tr>
+  ${r.principal?`<tr><td>Principal${T(r.due)===T(l.maturity||'1900-01-01')?' due at maturity':''}</td><td class="n">${$(r.principal)}</td></tr>`:''}
+  ${r.paid?`<tr><td>Less amount received</td><td class="n">−${$(r.paid)}</td></tr>`:''}
+  ${priorAmt?`<tr><td>Past-due balance from earlier installments</td><td class="n">${$(priorAmt)}</td></tr>`:''}
+  <tr><th>Amount due ${fmtD(r.due)}</th><th class="n" style="font-size:16px">${$(r.open+priorAmt)}</th></tr></table>
+  <div style="margin-top:24px" class="small"><b>How to pay.</b> ${esc(ld.remit)} Please pay this note separately from any other loan, and reference ${esc(num)}.</div>
+  ${l.assignment==='pending'?`<div class="small muted" style="margin-top:8px">This loan was made by AHE and is being assigned to AEV. Until you receive notice that the assignment is complete, continue to pay AHE.</div>`:''}
+  </div>`;
+}
+
+function vBorrowers(){
+  return `<div class="row" style="justify-content:space-between"><h2>Borrowers</h2><button class="btn pri" onclick="editBorrower()">New borrower</button></div>
+  <div class="card"><table><tr><th>Name</th><th>Type</th><th>Contact</th><th class="n">Loans</th><th class="n">Principal out</th><th>Sessions</th></tr>
+  ${DB.borrowers.map(b=>{const ls=DB.loans.filter(l=>l.borrowerId===b.id); const out=ls.filter(l=>l.status==='active').reduce((t,l)=>t+ledger(l).principal,0); const ss=DB.sessions.filter(s=>s.borrowerId===b.id).length; return `<tr class="click" onclick="location.hash='#/borrowers/${b.id}'"><td><b>${esc(b.name)}</b></td><td>${esc(b.type)}</td><td>${esc(b.contact)}</td><td class="n">${ls.length}</td><td class="n">${$0(out)}</td><td>${ss?ss:pill('None','p-warn')}</td></tr>`}).join('')}</table></div>`;
+}
+function vBorrower(id){
+  const b = byId(DB.borrowers,id); if (!b) return 'Not found';
+  const ls = DB.loans.filter(l=>l.borrowerId===id);
+  return `<div class="small"><a href="#/borrowers">Borrowers</a> /</div><div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2><button class="btn" onclick="editBorrower('${id}')">Edit</button></div>
+  <div class="grid g2"><div class="card"><dl class="kv"><dt>Type</dt><dd>${esc(b.type)}</dd><dt>Contact</dt><dd>${esc(b.contact)||'—'}</dd><dt>Email</dt><dd>${esc(b.email)||'—'}</dd><dt>Phone</dt><dd>${esc(b.phone)||'—'}</dd><dt>Address</dt><dd>${esc(b.address)}</dd><dt>Notes</dt><dd>${esc(b.notes)}</dd></dl></div>
+  <div class="card"><h3>Loans</h3><table>${ls.map(l=>{const g=ledger(l);return `<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${loanHealth(l,g)}</td></tr>`}).join('')}</table></div></div>
+  <div class="card"><h3>Development services sessions</h3>${sessionsTable(DB.sessions.filter(s=>s.borrowerId===id))}<button class="btn" style="margin-top:8px" onclick="addSession('${id}')">Log session</button></div>`;
+}
+
+function vProducts(){
+  return `<h2>Loan products</h2><p class="muted">${esc(DB.productNotes)}</p>
+  <div class="grid g2">${DB.products.map(p=>`<div class="card"><h3>${esc(p.name)}</h3><dl class="kv">
+  <dt>Amount</dt><dd>$${p.minAmt.toLocaleString()} – $${p.maxAmt.toLocaleString()}</dd><dt>Term</dt><dd>${p.minTerm} – ${p.maxTerm} months</dd>
+  <dt>Rate</dt><dd>${p.rateMin.toFixed(1)}% – ${p.rateMax.toFixed(1)}% · ${esc(p.rateNote)}</dd><dt>Fee</dt><dd>${p.feeMinPct}% – ${p.feeMaxPct}%${p.feeFloor?`, $${p.feeFloor} minimum`:''}</dd>
+  <dt>Uses</dt><dd>${esc(p.uses)}</dd><dt>Collateral</dt><dd>${esc(p.collateral)}</dd>
+  <dt>Loans</dt><dd>${DB.loans.filter(l=>l.productId===p.id).map(l=>`<a href="#/loans/${l.id}">${esc(borrower(l.borrowerId).name)} ${$0(l.amount)}</a>`).join(', ')||'None'}</dd></dl></div>`).join('')}</div>`;
+}
+
+function vSettings(){
+  return `<h2>Settings and data</h2>
+  ${CLOUD ? `<div class="card"><h3>Where your data lives</h3><p>Data is stored in AEV's Supabase database. Only people added as staff can sign in; every change is recorded in an audit log.</p>
+  <div class="row"><button class="btn pri" onclick="exportData()">Export data (JSON)</button><button class="btn" onclick="exportCSV()">Export payments (CSV)</button></div></div>` :
+  `<div class="card"><h3>Where your data lives</h3><p>This copy keeps everything in this browser on this computer. Nothing is sent anywhere. Use Export to back it up or move it to another computer.</p>
+  <div class="row"><button class="btn pri" onclick="exportData()">Export data (JSON)</button><label class="btn">Import data<input type="file" accept=".json" style="display:none" onchange="importData(this.files[0])"></label><button class="btn" onclick="exportCSV()">Export payments (CSV)</button><button class="btn" onclick="if(confirmReset())resetData()">Reset to starting data</button></div></div>`}
+  <div class="card"><h3>Lenders and payment instructions</h3>${DB.lenders.map((l,i)=>`<form class="f" onsubmit="return false" style="margin-bottom:14px"><label>Lender<input value="${esc(l.name)}" disabled></label><label>Bank<input value="${esc(l.bank)}" onchange="DB.lenders[${i}].bank=this.value;save()"></label><label style="grid-column:1/-1">Remittance text on invoices<textarea onchange="DB.lenders[${i}].remit=this.value;save()">${esc(l.remit)}</textarea></label></form>`).join('')}</div>`;
+}
+
+/* ---------- dialogs + actions ---------- */
+const dlg = document.getElementById('dlg');
+function openDlg(title, fields, onSave){
+  if (!canEdit()){ alert('Your account can view but not change data.'); return; }
+  dlg.innerHTML = `<h3>${esc(title)}</h3><form class="f" id="dlgf">${fields}</form><div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="dlg.close()">Cancel</button><button class="btn pri" id="dlgok">Save</button></div>`;
+  dlg.showModal();
+  document.getElementById('dlgok').onclick = () => { const fd = Object.fromEntries(new FormData(document.getElementById('dlgf'))); if (onSave(fd) !== false){ save(); dlg.close(); render(); } };
+}
+const F = (name,label,val='',type='text',extra='') => `<label>${label}<input name="${name}" type="${type}" value="${esc(val)}" ${extra}></label>`;
+const S = (name,label,opts,val) => `<label>${label}<select name="${name}">${opts.map(([v,t])=>`<option value="${v}" ${v===val?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+const TA = (name,label,val='') => `<label style="grid-column:1/-1">${label}<textarea name="${name}">${esc(val)}</textarea></label>`;
+const toC = v => cents(parseFloat(String(v).replace(/[$,]/g,''))||0);
+
+function recordPayment(loanId){
+  const act = DB.loans.filter(l=>l.status==='active');
+  const l0 = loanId ? byId(DB.loans,loanId) : act[0];
+  const g = ledger(l0); const sug = g.pastDueAmt || (g.next?g.next.open:0);
+  openDlg('Record payment',
+    S('loanId','Loan',act.map(l=>[l.id,`${borrower(l.borrowerId).name} · ${l.ref} (${l.lender})`]),l0.id) +
+    F('date','Date received',TODAY,'date') + F('amount','Amount ($)',(sug/100).toFixed(2),'text','inputmode="decimal"') +
+    S('method','Method',[['ACH','ACH / electronic'],['Check','Check'],['Wire','Wire'],['Other','Other']],'ACH') +
+    F('depositTo','Deposited to', lender(l0.lender).short+' account') + TA('note','Note'),
+    fd => { const a = toC(fd.amount); if (!a || !fd.date) { alert('Enter a date and amount.'); return false; }
+      DB.payments.push({ id:uid('PM'), loanId:fd.loanId, date:fd.date, amount:a, method:fd.method, depositTo:fd.depositTo, note:fd.note }); });
+}
+function delPayment(pid){ if (!confirm('Delete this payment?')) return; DB.payments = DB.payments.filter(p=>p.id!==pid); save(); render(); }
+function confirmReset(){ return confirm('Replace all data in this browser with the starting data? Export first if you want to keep your changes.'); }
+function resetData(){ DB = seed(); save(); location.hash = '#/'; render(); }
+function toggleFlag(id,i){ const f = byId(DB.loans,id).flags[i]; f.resolved = !f.resolved; save(); render(); }
+function addFlag(id){ openDlg('Add open item', S('kind','Kind',[['confirm','To confirm'],['policy','Policy exception']],'confirm')+TA('text','Item'), fd => { if(!fd.text) return false; byId(DB.loans,id).flags.push({kind:fd.kind,text:fd.text}); }); }
+function toggleCheck(id,i){ const c = byId(DB.loans,id).checklist[i]; c.done = !c.done; c.date = c.done ? TODAY : undefined; save(); render(); }
+function addCheck(id){ openDlg('Add step', TA('text','Step'), fd => { if(!fd.text) return false; byId(DB.loans,id).checklist.push({text:fd.text,done:false}); }); }
+function markAssigned(id){ openDlg('Assignment executed', F('date','Date executed',TODAY,'date') + '<p class="small muted" style="grid-column:1/-1">The lender of record changes to AEV. Payments already received stay on the loan history.</p>', fd => { const l = byId(DB.loans,id); l.lender='AEV'; l.assignment='assigned'; l.assignedDate=fd.date; l.flags.push({kind:'confirm', text:`Assignment executed ${fd.date}. Confirm CAS journal entries and borrower notice.`}); }); }
+function addSession(bid, lid){ openDlg('Log development services session', F('date','Date',TODAY,'date') + S('loanId','Loan',[['','(general)'],...DB.loans.filter(l=>l.borrowerId===bid).map(l=>[l.id,l.ref])], lid||'') + F('participants','Participants') + TA('topics','Topics covered') + TA('followUp','Follow-up items'),
+  fd => { DB.sessions.push({id:uid('S'), borrowerId:bid, loanId:fd.loanId, date:fd.date, participants:fd.participants, topics:fd.topics, followUp:fd.followUp}); }); }
+function markSent(num, lid){ DB.invoices.push({id:uid('I'), number:num, loanId:lid, sent:TODAY}); save(); render(); }
+function addAdvance(id){ openDlg('Record advance', F('date','Date',TODAY,'date') + F('amount','Amount ($)','') + TA('note','Note'), fd => { const l = byId(DB.loans,id); const a = toC(fd.amount); const tot = l.advances.reduce((t,x)=>t+x.amount,0); if (!a || tot + a > l.amount){ alert('Advance must be positive and within the commitment.'); return false; } l.advances.push({date:fd.date, amount:a, note:fd.note}); }); }
+function closeLoan(id){ const l = byId(DB.loans,id); openDlg('Record closing', F('date','Closing date (first advance)',TODAY,'date') + F('adv','First advance ($)',(l.firstAdvance/100).toFixed(2)) + `<p class="small muted" style="grid-column:1/-1">The fee of ${$(l.fee||0)} is netted from the first disbursement. The payment schedule is generated from this date.</p>`,
+  fd => { l.closingDate = fd.date; l.interestStart = fd.date; l.status = 'active'; l.advances = [{date:fd.date, amount:toC(fd.adv), note:`Net disbursement ${$(toC(fd.adv)-(l.fee||0))}`}];
+    if (l.schedule.type==='line_io_amort'){ const rows = schedLine(l); l.maturity = rows[rows.length-1].due; } }); }
+function editLoan(id){
+  const l = byId(DB.loans,id);
+  openDlg('Edit loan terms',
+    F('ref','Reference',l.ref) + S('productId','Product',[['','None'],...DB.products.map(p=>[p.id,p.name])],l.productId) +
+    S('lender','Lender of record',[['AEV','AEV'],['AHE','AHE']],l.lender) + S('assignment','Assignment',Object.entries(ASSIGN).map(([k,v])=>[k,v[0]]),l.assignment) +
+    S('status','Stage',Object.entries(STATUS),l.status) + F('amount','Principal / commitment ($)',(l.amount/100).toFixed(2)) +
+    F('rate','Rate (%)',l.rate??'') + F('fee','Fee ($)',l.fee!=null?(l.fee/100).toFixed(2):'') +
+    F('closingDate','Closing date',l.closingDate,'date') + F('interestStart','Interest starts',l.interestStart,'date') + F('maturity','Maturity',l.maturity,'date') +
+    S('stype','Repayment',[['io_balloon','Interest only, balloon at maturity'],['line_io_amort','Line: interest only then amortizing'],['unknown','Unknown']],l.schedule.type) +
+    F('security','Security',l.security) + F('purpose','Purpose',l.purpose),
+    fd => { Object.assign(l, { ref:fd.ref, productId:fd.productId, lender:fd.lender, assignment:fd.assignment, status:fd.status, amount:toC(fd.amount),
+      rate: fd.rate===''?null:parseFloat(fd.rate), fee: fd.fee===''?null:toC(fd.fee), closingDate:fd.closingDate, interestStart:fd.interestStart, maturity:fd.maturity, security:fd.security, purpose:fd.purpose });
+      if (fd.stype !== l.schedule.type) l.schedule = fd.stype==='io_balloon' ? {type:'io_balloon',combineStub:true} : fd.stype==='line_io_amort' ? {type:'line_io_amort',ioPayments:6,amortMonths:240,totalPayments:84} : {type:'unknown'};
+      if (l.advances.length===1 && l.status==='active' && !l.firstAdvance) l.advances[0].amount = l.amount; });
+}
+function newLoan(){
+  openDlg('New loan (application)',
+    S('borrowerId','Borrower',DB.borrowers.map(b=>[b.id,b.name]),'') + S('productId','Product',DB.products.map(p=>[p.id,p.name]),'P1') +
+    F('amount','Requested amount ($)','') + F('rate','Rate (%)','') + F('fee','Fee ($)','') +
+    S('status','Stage',Object.entries(STATUS).slice(0,5),'application') + F('purpose','Purpose',''),
+    fd => { const n = DB.loans.filter(l=>l.origLender==='AEV').length + 1; const id = uid('L');
+      DB.loans.push({ id, ref:`AEV-${TODAY.slice(0,4)}-${String(n).padStart(3,'0')}`, borrowerId:fd.borrowerId, productId:fd.productId, lender:'AEV', origLender:'AEV', assignment:'originated', status:fd.status,
+        amount:toC(fd.amount), rate:fd.rate?parseFloat(fd.rate):null, fee:fd.fee?toC(fd.fee):null, closingDate:'', interestStart:'', maturity:'', schedule:{type:'io_balloon',combineStub:true},
+        security:'', purpose:fd.purpose, advances:[], flags:[], checklist:[
+          {text:'Introductory development services session',done:false},{text:'Application received',done:false},{text:'Underwriting and credit memo',done:false},
+          {text:'Approval',done:false},{text:'Spousal guaranty considered',done:false},{text:'Loan documents signed',done:false},{text:'Development services session documented at or before closing',done:false},
+          {text:'Funds disbursed',done:false},{text:'UCC / collateral filings',done:false},{text:'Payment instructions sent to borrower',done:false}] });
+      setTimeout(()=>location.hash='#/loans/'+id, 0); });
+}
+function editBorrower(id){
+  const b = id ? byId(DB.borrowers,id) : {name:'',type:'Business',contact:'',email:'',phone:'',address:'',notes:''};
+  openDlg(id?'Edit borrower':'New borrower', F('name','Name',b.name) + S('type','Type',[['Business','Business'],['Nonprofit','Nonprofit']],b.type) + F('contact','Contact',b.contact) + F('email','Email',b.email,'email') + F('phone','Phone',b.phone) + F('address','Address',b.address) + TA('notes','Notes',b.notes),
+    fd => { if (!fd.name) return false; if (id) Object.assign(b, fd); else DB.borrowers.push({id:uid('B'), ...fd}); });
+}
+function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name; a.click(); }
+function exportData(){ download(`aev-portal-${TODAY}.json`, JSON.stringify(DB,null,2), 'application/json'); }
+function exportCSV(){ const rows = [['date','borrower','loan_ref','lender_of_record','amount','method','deposited_to','note']].concat(DB.payments.map(p=>{const l=byId(DB.loans,p.loanId);return [p.date,borrower(l.borrowerId).name,l.ref,l.lender,(p.amount/100).toFixed(2),p.method,p.depositTo||'',p.note||'']}));
+  download(`aev-payments-${TODAY}.csv`, rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n'), 'text/csv'); }
+function importData(file){ if (!file) return; file.text().then(t => { try { const d = JSON.parse(t); if (!d.loans||!d.payments) throw 0; DB = d; save(); render(); alert('Imported.'); } catch(e){ alert('That file is not a portal export.'); } }); }
+
+if (CLOUD) cloudStart(); else render();
+</script>
+</body>
+</html>
