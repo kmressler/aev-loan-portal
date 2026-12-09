@@ -124,7 +124,7 @@ function seed(){ return { version:1, lenders:[], products:[], productNotes:'', b
 /* ---------- storage: local (this browser) or cloud (Supabase) ---------- */
 const CONFIG = { supabaseUrl: 'https://scpdmtdcirsutalgcwlu.supabase.co', supabaseKey: 'sb_publishable_gvS5IFfaaEVWKzFeim8VFg_g5HRjhZU' };   // filled in for the hosted version
 const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
-const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents'];
+const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents','capital','reserve'];
 const SKIP = new Set(['created_at','updated_at','created_by']);
 const snake = k => k.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_,c) => c.toUpperCase());
@@ -132,8 +132,8 @@ const rowOut = o => { const r = {}; for (const [k,v] of Object.entries(o)) if (v
 const rowIn = r => { const o = {}; for (const [k,v] of Object.entries(r)) if (!SKIP.has(k)) o[camel(k)] = v; return o; };
 let sb = null, ME = null, SNAP = {}, LOADED_AT = 0, saving = Promise.resolve();
 let NEED_PW = /type=(invite|recovery)/.test(location.hash);
-let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], documents:[], productNotes:'' } : load();
-DB.documents = DB.documents || [];
+let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], documents:[], capital:[], reserve:[], productNotes:'' } : load();
+DB.documents = DB.documents || []; DB.capital = DB.capital || []; DB.reserve = DB.reserve || [];
 function load(){ try { const s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){} return seed(); }
 function save(){
   if (ME && ME.borrower) return;
@@ -153,6 +153,8 @@ async function cloudLoad(){
   DB.invoicing = inv.data?.value || {}; INVSNAP = JSON.stringify(DB.invoicing);
   const qb = await sb.from('settings').select('*').eq('key','quickbooks').maybeSingle();
   DB.quickbooks = qb.data?.value || {}; QBSNAP = JSON.stringify(DB.quickbooks);
+  const pf = await sb.from('settings').select('*').eq('key','portfolio').maybeSingle();
+  DB.portfolio = pf.data?.value || {}; PFSNAP = JSON.stringify(DB.portfolio);
   LOADED_AT = Date.now();
 }
 async function sync(){
@@ -168,10 +170,12 @@ async function sync(){
   const iv = JSON.stringify(DB.invoicing||{});
   const qv = JSON.stringify(DB.quickbooks||{});
   if (qv !== QBSNAP){ const { error } = await sb.from('settings').upsert({ key:'quickbooks', value:DB.quickbooks||{} }); if (error) throw error; QBSNAP = qv; }
+  const pv = JSON.stringify(DB.portfolio||{});
+  if (pv !== PFSNAP && !isAcct()){ const { error } = await sb.from('settings').upsert({ key:'portfolio', value:DB.portfolio||{} }); if (error) throw error; PFSNAP = pv; }
   if (iv !== INVSNAP && !isAcct()){ const { error } = await sb.from('settings').upsert({ key:'invoicing', value:DB.invoicing||{} }); if (error) throw error; INVSNAP = iv; }
   setStatus('All changes saved');
 }
-let INVSNAP = '{}', QBSNAP = '{}';
+let INVSNAP = '{}', QBSNAP = '{}', PFSNAP = '{}';
 async function cloudStart(){
   await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
@@ -358,8 +362,8 @@ function loanHealth(l, g){
 }
 
 /* ---------- router ---------- */
-const ROUTES_STAFF = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
-const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/quickbooks','QuickBooks']];
+const ROUTES_STAFF = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/portfolio','Portfolio'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
+const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/portfolio','Portfolio'],['#/quickbooks','QuickBooks']];
 const routes = () => isAcct() ? ROUTES_ACCT : ROUTES_STAFF;
 function nav(){
   const h = location.hash || '#/';
@@ -387,6 +391,7 @@ function render(){
       v==='payments' ? vPayments() :
       v==='recon' ? vRecon(h[1]) :
       v==='quickbooks' ? vQuickBooks() :
+      v==='portfolio' ? vPortfolio() :
       v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
       v==='borrowers' ? (h[1] ? (setTimeout(()=>loadPortalAccess(h[1])), vBorrower(h[1])) : vBorrowers()) :
       v==='products' ? vProducts() :
@@ -795,6 +800,132 @@ function vQuickBooks(){
     <li>Agreement with Countryside Accounting on the account mapping above, and whether borrowers are QuickBooks customers.</li></ul></div>`;
 }
 function setQB(lid, k, v){ if (!canPay()) return; DB.quickbooks = DB.quickbooks || {}; DB.quickbooks[lid] = Object.assign({}, (DB.quickbooks[lid]||{}), { [k]: v.trim() }); save(); }
+
+/* ---------- portfolio, capital sources (cost of funds) and loan loss reserve ---------- */
+const CAPTYPE = {
+  net_assets:['Net assets (board-designated corpus or operating)','equity'], affiliate:['Capital contribution from affiliate','equity'],
+  grant:['Grant for loan capital','equity'], grant_restricted:['Restricted grant or donation','equity'], donation:['Donation','equity'],
+  reserve_grant:['Loan loss reserve grant','reserve'], eq2:['Equity equivalent investment (EQ2)','eq2'],
+  recoverable_grant:['Recoverable grant','debt'], pri:['Program-related investment (PRI)','debt'], concessionary:['Concessionary investment','debt'],
+  loan:['Loan payable (bank, CRA or other lender)','debt'], other:['Other','equity'] };
+const RISK = { pass:['Pass','p-ok'], watch:['Watch','p-info'], substandard:['Substandard','p-warn'], doubtful:['Doubtful','p-bad'], loss:['Loss','p-bad'] };
+const PORT = () => { const p = DB.portfolio || {}; return {
+  target: Object.assign({ AEV:5, AHE:5 }, p.target||{}),                                            // % of outstanding (assumed until board policy)
+  riskPct: Object.assign({ pass:2, watch:5, substandard:15, doubtful:50, loss:100 }, p.riskPct||{}) }; };
+// Risk rating: staff override on the loan, otherwise from days past due.
+function riskOf(l, g){ if (l.risk) return { r:l.risk, set:true }; const d = Math.max(0, ...g.pastDue.map(r=>r.dpd||0));
+  return { r: l.status==='chargedoff' ? 'loss' : l.status==='default' || d > 90 ? 'doubtful' : d > 30 ? 'substandard' : d > 0 ? 'watch' : 'pass', set:false }; }
+function capBal(c, asof){ asof = asof || TODAY; const f = (c.flows||[]).filter(x => T(x.date) <= T(asof)), s = k => f.filter(x=>x.kind===k).reduce((t,x)=>t+x.amount,0);
+  const drawn = f.some(x=>x.kind==='draw') ? s('draw') : (c.received && T(c.received) <= T(asof) && !['pledged','committed'].includes(c.status) ? c.amount : 0);
+  const out = c.status==='repaid' ? 0 : Math.max(0, drawn - s('repay') - s('forgive'));
+  return { drawn, repaid:s('repay'), forgiven:s('forgive'), interestPaid:s('interest'), out, undrawn: Math.max(0, c.amount - drawn) }; }
+let PORT_E = 'AEV';
+function portData(ent){
+  const inE = e => ent==='all' || e===ent, yr = TODAY.slice(0,4);
+  const L = DB.loans.map(l => ({ l, g:ledger(l), b:borrower(l.borrowerId) }));
+  const act = L.filter(x => x.l.status==='active' && inE(booksOn(x.l, TODAY)));
+  const out = act.reduce((t,x)=>t+x.g.principal,0);
+  const rOut = act.filter(x=>x.l.rate!=null).reduce((t,x)=>t+x.g.principal,0), wRate = rOut ? act.filter(x=>x.l.rate!=null).reduce((t,x)=>t+x.g.principal*x.l.rate,0)/rOut : 0;
+  const undrawn = act.reduce((t,x)=>t+Math.max(0,x.l.amount-x.g.disbursed),0);
+  const pipe = L.filter(x => ['approved','closing'].includes(x.l.status) && inE(x.l.lender));
+  const intYTD = L.reduce((t,x)=>t + x.g.pays.filter(p => p.date.startsWith(yr) && inE(booksOn(x.l,p.date))).reduce((s,p)=>s+(x.g.alloc[p.id].interest-x.g.alloc[p.id].prepaid),0),0);
+  const par = d => act.filter(x => x.g.pastDue.some(r => r.dpd > d)).reduce((t,x)=>t+x.g.principal,0);
+  const byB = {}; act.forEach(x => byB[x.b.name] = (byB[x.b.name]||0) + x.g.principal);
+  const top = Object.entries(byB).sort((a,b)=>b[1]-a[1])[0];
+  const rated = act.map(x => ({ ...x, risk: riskOf(x.l, x.g) }));
+  const P = PORT(), suggested = rated.reduce((t,x)=>t+Math.round(x.g.principal*P.riskPct[x.risk.r]/100),0);
+  const caps = (DB.capital||[]).filter(c => inE(c.entity)).map(c => ({ c, k:CAPTYPE[c.type]||CAPTYPE.other, ...capBal(c) }));
+  const live = caps.filter(x => x.out > 0 && x.k[1] !== 'reserve');
+  const capTot = live.reduce((t,x)=>t+x.out,0), debt = live.filter(x=>x.k[1]==='debt'||x.k[1]==='eq2'), debtTot = debt.reduce((t,x)=>t+x.out,0);
+  const cost = capTot ? live.reduce((t,x)=>t+x.out*(x.c.rate||0),0)/capTot : 0, costDebt = debtTot ? debt.reduce((t,x)=>t+x.out*(x.c.rate||0),0)/debtTot : 0;
+  const lendCap = live.filter(x => x.c.forLending).reduce((t,x)=>t+x.out,0);
+  const equity = live.filter(x => x.k[1]==='equity'||x.k[1]==='eq2').reduce((t,x)=>t+x.out,0);
+  const due24 = caps.filter(x => x.out > 0 && x.c.maturity && days(TODAY, x.c.maturity) <= 730).sort((a,b)=>T(a.c.maturity)-T(b.c.maturity));
+  const R = (DB.reserve||[]).filter(r => inE(r.entity)).sort((a,b)=>T(a.date)-T(b.date));
+  const sign = { contribution:1, recovery:1, adjustment:1, charge_off:-1, release:-1, direct_writeoff:0 };
+  let run = 0; const RR = R.map(r => (run += (sign[r.kind]||0)*r.amount, { ...r, run }));
+  const nco = R.filter(r=>r.kind==='charge_off'||r.kind==='direct_writeoff').reduce((t,r)=>t+r.amount,0) - R.filter(r=>r.kind==='recovery').reduce((t,r)=>t+r.amount,0);
+  const target = ent==='all' ? 0 : Math.round(out * P.target[ent] / 100);
+  return { act, out, wRate, undrawn, pipe, intYTD, par30:par(30), par90:par(90), top, rated, suggested, caps, capTot, debtTot, cost, costDebt, lendCap, equity, due24, RR, reserve:run, nco, target,
+    incomeRun: act.reduce((t,x)=>t+x.g.principal*(x.l.rate||0)/100,0), expenseRun: debt.concat(live.filter(x=>x.k[1]==='equity')).reduce((t,x)=>t+x.out*(x.c.rate||0)/100,0) };
+}
+const pct = (v, d=2) => (isFinite(v) ? v : 0).toFixed(d) + '%';
+function vPortfolio(){
+  const ent = PORT_E, D = portData(ent), ed = canEdit(), P = PORT();
+  const tab = e => `<a href="#" class="${ent===e?'on':''}" onclick="PORT_E='${e}';render();return false">${e==='all'?'Combined (for reference)':e==='AEV'?'AEV':'AHE Catalytic Fund'}</a>`;
+  const kpi = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v" ${c?`style="color:${c}"`:''}>${v}</div><div class="s">${s||''}</div></div>`;
+  const spread = D.wRate - D.cost, cov = D.out ? D.reserve / D.out * 100 : 0;
+  const guess = D.caps.filter(x=>x.c.estimated).length;
+  return `<div class="row" style="justify-content:space-between"><h2>Portfolio and capital</h2>${ed?`<div class="row"><button class="btn pri" onclick="editCapital()">Add capital source</button><button class="btn" onclick="addReserve()">Reserve entry</button></div>`:''}</div>
+  <div class="tabs">${tab('AEV')}${tab('AHE')}${tab('all')}</div>
+  ${ent==='all'?'<div class="banner">AEV and AHE are separate books. The combined view is for reference only and should not be reported as one fund. AHE\'s capital contribution to AEV appears on both sides here.</div>':''}
+  ${guess?`<div class="flag">${guess} capital source${guess>1?'s are':' is'} marked estimated. Confirm the figures before using them in a funder report or the CDFI application.</div>`:''}
+  <h3 style="margin:18px 0 8px">Loan portfolio</h3>
+  <div class="grid g4">
+    ${kpi('Principal outstanding', $0(D.out), `${D.act.length} active loan${D.act.length===1?'':'s'}${D.undrawn?` · ${$0(D.undrawn)} undrawn`:''}`)}
+    ${kpi('Weighted average rate', pct(D.wRate), `About ${$0(D.incomeRun)} interest a year at today's balances${D.act.some(x=>x.l.rate==null)?' (loans without a rate left out)':''}`)}
+    ${kpi('Portfolio at risk, 30+ days', pct(D.out?D.par30/D.out*100:0,1), `${$0(D.par30)} · 90+ days ${$0(D.par90)}`, D.par30?'var(--bad)':'var(--ok)')}
+    ${kpi('Interest collected '+TODAY.slice(0,4), $(D.intYTD), D.pipe.length?`Pipeline: ${D.pipe.length} loan(s), ${$0(D.pipe.reduce((t,x)=>t+x.l.amount,0))}`:'')}
+  </div>
+  ${D.top && D.out ? `<p class="small muted">Largest borrower: ${esc(D.top[0])}, ${pct(D.top[1]/D.out*100,1)} of principal outstanding.</p>` : ''}
+  <h3 style="margin:18px 0 8px">Cost of funds</h3>
+  <div class="grid g4">
+    ${kpi('Capital on hand', $0(D.capTot), `${$0(D.lendCap)} available for lending · ${$0(D.debtTot)} must be repaid`)}
+    ${kpi('Weighted cost of funds', pct(D.cost), `Borrowed funds only: ${pct(D.costDebt)} · about ${$0(D.expenseRun)} a year`)}
+    ${kpi('Spread', pct(spread), 'Portfolio rate minus cost of funds', spread<0?'var(--bad)':'var(--ok)')}
+    ${kpi('Capital deployed', pct(D.lendCap?D.out/D.lendCap*100:0,1), `${$0(Math.max(0,D.lendCap-D.out))} lending capital not yet lent`)}
+  </div>
+  <p class="small muted">Net assets and equity-like capital: ${pct(D.capTot?D.equity/D.capTot*100:0,1)} of capital on hand (EQ2 counts as equity, the CDFI convention). Grants, donations and net assets cost nothing, so they pull the cost of funds down.</p>
+  <div class="card"><h3>Capital sources</h3><table><tr><th>Source</th><th>Type</th><th class="n">Committed</th><th class="n">Outstanding / on hand</th><th class="n">Rate</th><th>Repayment</th><th>Restrictions</th>${ent==='all'?'<th>Books</th>':''}</tr>
+    ${D.caps.map(x => `<tr class="${ed?'click':''}" ${ed?`onclick="editCapital('${x.c.id}')"`:''}><td><b>${esc(x.c.name)}</b>${x.c.estimated?' <span class="pill p-warn">estimated</span>':''}<div class="small muted">${esc(x.c.funder||'')}${x.c.received?' · '+fmtD(x.c.received):''}</div></td>
+      <td class="small">${esc(x.k[0])}</td><td class="n">${$0(x.c.amount)}</td><td class="n">${$0(x.out)}${x.undrawn&&x.c.status!=='repaid'?`<div class="small muted">${$0(x.undrawn)} not yet received</div>`:''}</td><td class="n">${pct(x.c.rate||0)}</td>
+      <td class="small">${x.c.maturity?'Due '+fmtD(x.c.maturity)+'<br>':''}${esc(x.c.repayment||(x.k[1]==='equity'?'None':''))}</td><td class="small">${esc(x.c.restriction||'')}${!x.c.forLending?'<div class="muted">Not loan capital</div>':''}</td>${ent==='all'?`<td>${lenderPill(x.c.entity)}</td>`:''}</tr>`).join('') || `<tr><td colspan=8 class="muted">No capital sources recorded yet.</td></tr>`}</table>
+    ${D.due24.length?`<p class="small"><b>Repayments due in the next two years:</b> ${D.due24.map(x=>`${esc(x.c.name)} ${$0(x.out)} on ${fmtD(x.c.maturity)}`).join('; ')}.</p>`:''}</div>
+  <h3 style="margin:18px 0 8px">Loan loss reserve</h3>
+  <div class="grid g4">
+    ${kpi('Reserve balance', $0(D.reserve), D.RR.length?`${D.RR.length} entr${D.RR.length===1?'y':'ies'}`:'No reserve recorded yet', D.reserve?'':'var(--warn)')}
+    ${kpi('Reserve to outstanding', pct(cov,1), ent==='all'?'':`Target ${P.target[ent]}% = ${$0(D.target)}${D.target>D.reserve?` · short ${$0(D.target-D.reserve)}`:''}`, ent!=='all'&&D.reserve<D.target?'var(--warn)':'var(--ok)')}
+    ${kpi('Suggested by risk rating', $0(D.suggested), 'Principal times the rate for each loan\'s rating')}
+    ${kpi('Net charge-offs, to date', $0(D.nco), 'Charge-offs less recoveries, with or without a reserve')}
+  </div>
+  <div class="grid g2">
+  <div class="card"><h3>Loans by risk rating</h3><table><tr><th>Loan</th><th>Rating</th><th class="n">Outstanding</th><th class="n">Reserve rate</th><th class="n">Suggested</th></tr>
+    ${D.rated.map(x=>`<tr><td>${esc(x.b.name)}<div class="small muted">${esc(x.l.ref)}</div></td><td>${pill(...RISK[x.risk.r])}<div class="small muted">${x.risk.set?'Set by staff':'From days past due'}${ed?` · <a href="#" onclick="setRisk('${x.l.id}');return false">change</a>`:''}</div></td><td class="n">${$0(x.g.principal)}</td><td class="n">${P.riskPct[x.risk.r]}%</td><td class="n">${$0(Math.round(x.g.principal*P.riskPct[x.risk.r]/100))}</td></tr>`).join('')||'<tr><td colspan=5 class="muted">No active loans.</td></tr>'}</table>
+    <p class="small muted">Reserve rates and the ${ent==='all'?'':P.target[ent]+'% '}target are placeholders until the board adopts a reserve policy.${ed?' <a href="#" onclick="editReservePolicy();return false">Edit rates</a>':''}</p></div>
+  <div class="card"><h3>Reserve activity</h3><table><tr><th>Date</th><th>Entry</th><th class="n">Amount</th><th class="n">Balance</th>${ent==='all'?'<th>Books</th>':''}</tr>
+    ${D.RR.slice().reverse().map(r=>`<tr><td>${fmtD(r.date)}</td><td>${esc(RKIND[r.kind])}${r.loanId?` · ${esc(byId(DB.loans,r.loanId)?.ref||'')}`:''}<div class="small muted">${esc(r.note||'')}</div></td><td class="n">${$(r.amount)}</td><td class="n">${r.kind==='direct_writeoff'?'—':$(r.run)}</td>${ent==='all'?`<td>${lenderPill(r.entity)}</td>`:''}</tr>`).join('')||'<tr><td colspan=5 class="muted">No reserve entries yet.</td></tr>'}</table></div></div>`;
+}
+const RKIND = { contribution:'Contribution to reserve', charge_off:'Charge-off against reserve', recovery:'Recovery', release:'Release from reserve', adjustment:'Adjustment', direct_writeoff:'Written off directly (no reserve)' };
+function editCapital(id){
+  const c = id ? byId(DB.capital, id) : { id:uid('C'), entity:PORT_E==='all'?'AEV':PORT_E, type:'grant', amount:0, rate:0, forLending:true, status:'received', flows:[] };
+  openDlg(id ? 'Edit capital source' : 'Add capital source',
+    S('entity','Books',[['AEV','AEV'],['AHE','AHE']],c.entity) + S('type','Type',Object.entries(CAPTYPE).map(([k,v])=>[k,v[0]]),c.type) +
+    F('name','Name',c.name||'') + F('funder','Funder or investor',c.funder||'') + F('amount','Amount committed ($)',c.amount?(c.amount/100).toFixed(2):'') +
+    F('received','Date received',c.received||'','date') + F('rate','Annual cost (%)',c.rate??0,'number','step="0.01" min="0"') + F('maturity','Repayment due',c.maturity||'','date') +
+    S('status','Status',[['pledged','Pledged'],['committed','Committed, not received'],['received','Received'],['repaid','Repaid'],['forgiven','Forgiven']],c.status) +
+    S('forLending','Loan capital?',[['true','Yes, available for lending'],['false','No (operating, reserve or restricted)']],String(c.forLending!==false)) +
+    TA('repayment','Repayment terms',c.repayment||'') + TA('restriction','Restrictions on use',c.restriction||'') + TA('notes','Notes',c.notes||'') +
+    `<label style="grid-column:1/-1"><span><input type="checkbox" name="estimated" style="width:auto" ${c.estimated?'checked':''}> Figures are estimated or not yet confirmed</span></label>`,
+    fd => { if (!fd.name || !toC(fd.amount)) { alert('Enter a name and amount.'); return false; }
+      Object.assign(c, { entity:fd.entity, type:fd.type, name:fd.name, funder:fd.funder, amount:toC(fd.amount), received:fd.received||null, rate:+fd.rate||0, maturity:fd.maturity||null,
+        status:fd.status, forLending:fd.forLending==='true', repayment:fd.repayment, restriction:fd.restriction, notes:fd.notes, estimated:!!fd.estimated });
+      DB.capital = DB.capital || []; if (!id) DB.capital.push(c); });
+}
+function addReserve(){
+  openDlg('Loan loss reserve entry', S('entity','Books',[['AEV','AEV'],['AHE','AHE']],PORT_E==='all'?'AEV':PORT_E) + F('date','Date',TODAY,'date') +
+    S('kind','Entry',Object.entries(RKIND),'contribution') + F('amount','Amount ($)','') +
+    S('loanId','Loan (for charge-offs and recoveries)',[['','—'],...DB.loans.map(l=>[l.id,`${borrower(l.borrowerId).name} · ${l.ref}`])],'') +
+    S('capitalId','Funded by (for contributions)',[['','—'],...(DB.capital||[]).map(c=>[c.id,c.name])],'') + TA('note','Note'),
+    fd => { const a = toC(fd.amount); if (!a) { alert('Enter an amount.'); return false; }
+      DB.reserve = DB.reserve || []; DB.reserve.push({ id:uid('R'), entity:fd.entity, date:fd.date, kind:fd.kind, amount:a, loanId:fd.loanId||null, capitalId:fd.capitalId||null, note:fd.note }); });
+}
+function setRisk(lid){ const l = byId(DB.loans,lid);
+  openDlg(`Risk rating · ${l.ref}`, S('risk','Rating',[['','From days past due (automatic)'],...Object.entries(RISK).map(([k,v])=>[k,v[0]])],l.risk||'') + '<p class="small muted" style="grid-column:1/-1">Pass: performing. Watch: early weakness. Substandard: well-defined weakness, loss possible. Doubtful: loss likely. Loss: uncollectible.</p>',
+    fd => { l.risk = fd.risk || null; }); }
+function editReservePolicy(){ const P = PORT();
+  openDlg('Reserve policy (placeholders until the board adopts one)', F('tAEV','AEV target, % of outstanding',P.target.AEV,'number','step="0.5"') + F('tAHE','AHE target, % of outstanding',P.target.AHE,'number','step="0.5"') +
+    Object.keys(RISK).map(k => F('r_'+k, RISK[k][0]+' reserve rate (%)', P.riskPct[k], 'number','step="0.5"')).join(''),
+    fd => { DB.portfolio = { target:{ AEV:+fd.tAEV, AHE:+fd.tAHE }, riskPct:Object.fromEntries(Object.keys(RISK).map(k=>[k,+fd['r_'+k]])) }; }); }
 
 /* ---------- invoices: one per note per installment, from the lender of record ---------- */
 const INV = () => Object.assign({ leadDays:10, cc:'', signature:'Alliance for Economic Vitality loan servicing' }, DB.invoicing||{});
