@@ -151,6 +151,8 @@ async function cloudLoad(){
   DB.productNotes = data?.value?.text || '';
   const inv = await sb.from('settings').select('*').eq('key','invoicing').maybeSingle();
   DB.invoicing = inv.data?.value || {}; INVSNAP = JSON.stringify(DB.invoicing);
+  const qb = await sb.from('settings').select('*').eq('key','quickbooks').maybeSingle();
+  DB.quickbooks = qb.data?.value || {}; QBSNAP = JSON.stringify(DB.quickbooks);
   LOADED_AT = Date.now();
 }
 async function sync(){
@@ -164,10 +166,12 @@ async function sync(){
     if (gone.length){ const { error } = await sb.from(t).delete().in('id', gone); if (error) throw error; gone.forEach(id => SNAP[t].delete(id)); }
   }
   const iv = JSON.stringify(DB.invoicing||{});
-  if (iv !== INVSNAP){ const { error } = await sb.from('settings').upsert({ key:'invoicing', value:DB.invoicing||{} }); if (error) throw error; INVSNAP = iv; }
+  const qv = JSON.stringify(DB.quickbooks||{});
+  if (qv !== QBSNAP){ const { error } = await sb.from('settings').upsert({ key:'quickbooks', value:DB.quickbooks||{} }); if (error) throw error; QBSNAP = qv; }
+  if (iv !== INVSNAP && !isAcct()){ const { error } = await sb.from('settings').upsert({ key:'invoicing', value:DB.invoicing||{} }); if (error) throw error; INVSNAP = iv; }
   setStatus('All changes saved');
 }
-let INVSNAP = '{}';
+let INVSNAP = '{}', QBSNAP = '{}';
 async function cloudStart(){
   await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
@@ -226,7 +230,9 @@ function setPassword(first){
     const { error } = await sb.auth.updateUser({ password: f.pw.value }); if (error) { m.textContent = error.message; return; }
     NEED_PW = false; dlg.close(); };
 }
-const canEdit = () => !CLOUD || (ME && ME.staff && ME.staff.role !== 'viewer');
+const canEdit = () => !CLOUD || (ME && ME.staff && ['admin','editor'].includes(ME.staff.role));
+const isAcct = () => !!(CLOUD && ME && ME.staff && ME.staff.role === 'accountant');
+const canPay = () => canEdit() || isAcct();   // record and correct payments, mark cleared
 const byId = (arr,id) => arr.find(x => x.id === id);
 const borrower = id => byId(DB.borrowers, id) || {name:'?'};
 const product = id => byId(DB.products, id);
@@ -296,14 +302,15 @@ function ledger(l){
   const rows = schedule(l).map(r => ({...r, paidI:0, paidP:0}));
   const pays = DB.payments.filter(p => p.loanId === l.id).sort((a,b)=>T(a.date)-T(b.date));
   let credit = 0;
+  const alloc = {};
   for (const p of pays){
-    let amt = p.amount;
+    let amt = p.amount, ai = 0, ap = 0, pre = 0; const fon = firstOfNext(p.date);
     for (const r of rows){
       if (amt <= 0) break;
-      const ni = r.interest - r.paidI; if (ni > 0){ const x = Math.min(ni, amt); r.paidI += x; amt -= x; }
-      const np = r.principal - r.paidP; if (np > 0 && amt > 0){ const x = Math.min(np, amt); r.paidP += x; amt -= x; }
+      const ni = r.interest - r.paidI; if (ni > 0){ const x = Math.min(ni, amt); r.paidI += x; amt -= x; ai += x; if (T(r.due) > T(fon)) pre += x; }
+      const np = r.principal - r.paidP; if (np > 0 && amt > 0){ const x = Math.min(np, amt); r.paidP += x; amt -= x; ap += x; }
     }
-    credit += amt;
+    credit += amt; alloc[p.id] = { interest:ai, principal:ap, credit:amt, prepaid:pre };  // prepaid: interest applied to a month not yet started
   }
   for (const r of rows){
     r.total = r.interest + r.principal; r.paid = r.paidI + r.paidP; r.open = r.total - r.paid;
@@ -317,7 +324,7 @@ function ledger(l){
   const totalPaid = pays.reduce((t,p)=>t+p.amount,0);
   const pastDue = rows.filter(r => r.state==='grace'||r.state==='late');
   const next = rows.find(r => r.open > 0 && T(r.due) >= T(TODAY));
-  return { rows, pays, credit, disbursed, principal: disbursed - princPaid, totalPaid,
+  return { rows, pays, alloc, credit, disbursed, principal: disbursed - princPaid, totalPaid,
     pastDue, pastDueAmt: pastDue.reduce((t,r)=>t+r.open,0), next,
     interestPaid: rows.reduce((t,r)=>t+r.paidI,0) };
 }
@@ -351,13 +358,15 @@ function loanHealth(l, g){
 }
 
 /* ---------- router ---------- */
-const ROUTES = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
+const ROUTES_STAFF = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
+const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/quickbooks','QuickBooks']];
+const routes = () => isAcct() ? ROUTES_ACCT : ROUTES_STAFF;
 function nav(){
   const h = location.hash || '#/';
   const bm = borrowerMode();
   document.getElementById('nav').innerHTML = bm ? `<a href="${bm.base}" class="on">My loans</a>${bm.preview?`<a href="#/borrowers/${bm.bid}">← Back to staff view</a>`:''}`
-    : ROUTES.map(([r,t]) => `<a href="${r}" class="${(r==='#/'?h==='#/'||h==='':h.startsWith(r))?'on':''}">${t}</a>`).join('');
-  const nn = (bm || (CLOUD && !(ME&&ME.staff))) ? 0 : notifications().length;
+    : routes().map(([r,t]) => `<a href="${r}" class="${(r==='#/'?h==='#/'||h==='':h.startsWith(r))?'on':''}">${t}</a>`).join('');
+  const nn = (bm || isAcct() || (CLOUD && !(ME&&ME.staff))) ? 0 : notifications().length;
   document.getElementById('asof').innerHTML = (nn ? `<a href="#/" style="color:#fff;background:#b42318;border-radius:99px;padding:1px 8px;margin-right:8px">${nn} to do</a>` : '') + 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
 }
 function render(){
@@ -372,10 +381,12 @@ function render(){
   if (authView) { app.innerHTML = (sb || !CLOUD) ? vLogin() : '<p class="muted" style="padding:40px">Loading…</p>'; return; }
   try {
     app.innerHTML =
-      v==='' ? vDash() :
+      v==='' ? (isAcct() ? vRecon() : vDash()) :
       v==='loans' ? (h[1] ? vLoan(h[1], h[2]) : vLoans()) :
       v==='upload' ? vUpload() :
       v==='payments' ? vPayments() :
+      v==='recon' ? vRecon(h[1]) :
+      v==='quickbooks' ? vQuickBooks() :
       v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
       v==='borrowers' ? (h[1] ? (setTimeout(()=>loadPortalAccess(h[1])), vBorrower(h[1])) : vBorrowers()) :
       v==='products' ? vProducts() :
@@ -534,7 +545,7 @@ function vLoans(){
     <td class="n">${$0(l.amount)}</td><td class="n">${l.status==='active'?$(g.principal):'—'}</td>
     <td class="n">${l.rate!=null?l.rate+'%':'—'}</td><td>${fmtD(l.maturity)}</td>
     <td>${loanHealth(l,g)}</td><td>${g.next?fmtD(g.next.due)+'<div class="small muted">'+$(g.next.open)+'</div>':'—'}</td></tr>`; }).join('');
-  return `<div class="row" style="justify-content:space-between"><h2>Loans</h2><div class="row"><a class="btn pri" href="#/upload">New loan from agreement</a><button class="btn" onclick="newLoan()">New loan (blank)</button></div></div>
+  return `<div class="row" style="justify-content:space-between"><h2>Loans</h2><div class="row" style="${canEdit()?'':'display:none'}"><a class="btn pri" href="#/upload">New loan from agreement</a><button class="btn" onclick="newLoan()">New loan (blank)</button></div></div>
   <div class="card"><table><tr><th>Borrower</th><th>Product</th><th>Lender of record</th><th class="n">Amount</th><th class="n">Principal out</th><th class="n">Rate</th><th>Maturity</th><th>Status</th><th>Next due</th></tr>${rows}</table></div>`;
 }
 
@@ -590,7 +601,7 @@ function vLoan(id, tab){
   if (tab==='payments'){
     body = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Payments received</h3>${l.status==='active'?`<button class="btn pri" onclick="recordPayment('${id}')">Record payment</button>`:''}</div>
       <table><tr><th>Date</th><th class="n">Amount</th><th>Method</th><th>Deposited to</th><th>Note</th><th></th></tr>
-      ${g.pays.map(p=>`<tr><td>${fmtD(p.date)}${p.estimated?' <span class="pill p-warn">date assumed</span>':''}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method)}</td><td>${esc(p.depositTo||lender(l.lender).short)}</td><td class="small">${esc(p.note)}</td><td><button class="btn sm" onclick="delPayment('${p.id}')">Delete</button></td></tr>`).join('')||'<tr><td colspan=6 class="muted">No payments.</td></tr>'}
+      ${g.pays.map(p=>`<tr><td>${fmtD(p.date)}${p.estimated?' <span class="pill p-warn">date assumed</span>':''}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method)}</td><td>${esc(p.depositTo||lender(l.lender).short)}</td><td class="small">${esc(p.note)}</td><td>${canPay()?`<button class="btn sm" onclick="editPayment('${p.id}')">Edit</button>`:''}${canEdit()?` <button class="btn sm" onclick="delPayment('${p.id}')">Delete</button>`:''}</td></tr>`).join('')||'<tr><td colspan=6 class="muted">No payments.</td></tr>'}
       </table></div>
       <div class="card"><h3>Advances</h3><table><tr><th>Date</th><th class="n">Amount</th><th>Note</th></tr>${l.advances.map(a=>`<tr><td>${fmtD(a.date)}</td><td class="n">${$(a.amount)}</td><td class="small">${esc(a.note||'')}</td></tr>`).join('')||'<tr><td colspan=3 class="muted">None yet.</td></tr>'}</table>
       ${l.status==='active'&&l.firstAdvance?`<button class="btn" style="margin-top:8px" onclick="addAdvance('${id}')">Record advance</button>`:''}</div>`;
@@ -628,6 +639,162 @@ function vPayments(){
   <div class="card"><table><tr><th>Date</th><th>Borrower / loan</th><th>Lender of record</th><th class="n">Amount</th><th>Method</th><th>Note</th></tr>
   ${ps.map(p=>{const l=byId(DB.loans,p.loanId); return `<tr class="click" onclick="location.hash='#/loans/${l.id}/payments'"><td>${fmtD(p.date)}${p.estimated?' <span class="pill p-warn">assumed</span>':''}</td><td>${esc(borrower(l.borrowerId).name)}<div class="small muted">${esc(l.ref)}</div></td><td>${lenderPill(l.lender)}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method)}</td><td class="small">${esc(p.note)}</td></tr>`}).join('')}</table></div>`;
 }
+
+/* ---------- accounting: CAS reconciliation and QuickBooks exports ---------- */
+// Which lender's books a transaction belongs on: the original lender until an assignment is executed, then AEV.
+const booksOn = (l, date) => (l.assignment==='assigned' && l.assignedDate && T(date) >= T(l.assignedDate)) ? 'AEV' : (l.origLender || l.lender);
+const QB_DEFAULT = {
+  AEV: { cash:'Key Bank Checking', notes:'Notes Receivable', interest:'Interest Income - Loans', credits:'Borrower Credits and Prepaid Interest', fees:'Loan Fee Income', cls:'' },
+  AHE: { cash:'Operating Checking', notes:'Notes Receivable - Loans', interest:'Interest Income - Loans', credits:'Borrower Credits and Prepaid Interest', fees:'Loan Fee Income', cls:'' } };
+const QB = lid => Object.assign({}, QB_DEFAULT[lid] || QB_DEFAULT.AEV, (DB.quickbooks||{})[lid] || {});
+let RECON_L = 'all';
+const monthEnd = m => iso(Date.UTC(+m.slice(0,4), +m.slice(5,7), 0));
+const monthAdd = (m, k) => { const d = new Date(Date.UTC(+m.slice(0,4), +m.slice(5,7)-1+k, 1)); return d.toISOString().slice(0,7); };
+const mdy = d => `${d.slice(5,7)}/${d.slice(8,10)}/${d.slice(0,4)}`;
+
+function reconData(month){
+  const a = month + '-01', e = monthEnd(month), inL = lid => RECON_L==='all' || RECON_L===lid;
+  const L = DB.loans.filter(l => ['active','paidoff','default','chargedoff'].includes(l.status) || l.advances.length).map(l => ({ l, g: ledger(l), b: borrower(l.borrowerId) }));
+  const pays = L.flatMap(x => x.g.pays.filter(p => T(p.date) >= T(a) && T(p.date) <= T(e)).map(p => ({ ...x, p, books: booksOn(x.l, p.date), al: x.g.alloc[p.id] })))
+    .filter(x => inL(x.books)).sort((u,v) => T(u.p.date) - T(v.p.date));
+  const advs = L.flatMap(x => x.l.advances.map((ad,i) => ({ ...x, ad, i, books: booksOn(x.l, ad.date) })).filter(y => T(y.ad.date) >= T(a) && T(y.ad.date) <= T(e)))
+    .filter(x => inL(x.books));
+  const due = L.flatMap(x => x.g.rows.filter(r => (T(r.due) >= T(a) && T(r.due) <= T(e)) || (r.open > 0 && T(r.due) < T(a))).map(r => ({ ...x, r, books: booksOn(x.l, r.due) })))
+    .filter(x => inL(x.books)).sort((u,v) => T(u.r.due) - T(v.r.due));
+  const credits = L.filter(x => x.g.credit > 0 && inL(booksOn(x.l, e)));
+  const bal = L.map(x => {
+    const drawn = x.l.advances.filter(ad => T(ad.date) <= T(e)).reduce((t,ad) => t + ad.amount, 0);
+    const pe = x.g.pays.filter(p => T(p.date) <= T(e));
+    const princ = pe.reduce((t,p) => t + (x.g.alloc[p.id]?.principal||0), 0), intPaid = pe.reduce((t,p) => t + (x.g.alloc[p.id]?.interest||0), 0);
+    const cred = pe.reduce((t,p) => t + (x.g.alloc[p.id]?.credit||0), 0);
+    // interest billed (due on or before month end) and still unpaid, and interest earned but not yet due
+    const billedUnpaid = x.g.rows.filter(r => T(r.due) <= T(e) && r.state !== 'paid').reduce((t,r) => t + r.interest - r.paidI, 0);
+    const i = x.g.rows.findIndex(r => T(r.due) > T(e)); let accrued = 0;
+    if (i >= 0 && drawn > 0){ const r = x.g.rows[i], start = i ? x.g.rows[i-1].due : (x.l.interestStart || x.l.closingDate);
+      if (start && T(start) <= T(e)) accrued = Math.round(r.interest * Math.min(1, (days(start, e) + 1) / r.days)); }
+    return { ...x, books: booksOn(x.l, e), drawn, princ, intPaid, cred, out: drawn - princ, billedUnpaid: Math.max(0, billedUnpaid), accrued };
+  }).filter(x => x.drawn > 0 && inL(x.books));
+  return { a, e, pays, advs, due, credits, bal };
+}
+
+function vRecon(month){
+  month = month || TODAY.slice(0,7);
+  const D = reconData(month), sum = (arr, f) => arr.reduce((t,x) => t + f(x), 0);
+  const rec = lid => sum(D.pays.filter(x => x.books===lid), x => x.p.amount);
+  const uncleared = D.pays.filter(x => !x.p.clearedDate).length, unexported = D.pays.filter(x => !x.p.qbExported).length;
+  const dueM = D.due.filter(x => T(x.r.due) >= T(D.a)), past = D.due.filter(x => x.r.open > 0 && T(x.r.due) < T(TODAY));
+  const tab = lid => `<a href="#" class="${RECON_L===lid?'on':''}" onclick="RECON_L='${lid}';render();return false">${lid==='all'?'Both lenders':lid+' books'}</a>`;
+  const books = ['AEV','AHE'].filter(k => RECON_L==='all' || RECON_L===k);
+  return `<div class="row" style="justify-content:space-between"><h2>Reconciliation · ${new Date(T(D.a)).toLocaleDateString('en-US',{timeZone:'UTC',month:'long',year:'numeric'})}</h2>
+    <div class="row"><a class="btn" href="#/recon/${monthAdd(month,-1)}">← ${monthAdd(month,-1)}</a>${month!==TODAY.slice(0,7)?`<a class="btn" href="#/recon">This month</a>`:''}<a class="btn" href="#/recon/${monthAdd(month,1)}">${monthAdd(month,1)} →</a></div></div>
+  <div class="tabs">${tab('all')}${tab('AEV')}${tab('AHE')}</div>
+  <p class="muted small">Every note is kept on the books of its lender: AHE until a board-approved assignment is executed, then AEV. Match the payments below to the ${RECON_L==='AHE'?'AHE':'Key Bank'} statement and tick "Cleared".</p>
+  <div class="grid g4">
+    ${books.map(k => `<div class="card kpi"><div class="l">Received for ${k} books</div><div class="v">${$(rec(k))}</div><div class="s">${D.pays.filter(x=>x.books===k).length} payment(s)</div></div>`).join('')}
+    <div class="card kpi"><div class="l">Not yet cleared</div><div class="v" style="color:${uncleared?'var(--warn)':'var(--ok)'}">${uncleared}</div><div class="s">${unexported} not yet sent to QuickBooks</div></div>
+    <div class="card kpi"><div class="l">Past due now</div><div class="v" style="color:${past.length?'var(--bad)':'var(--ok)'}">${$(sum(past, x => x.r.open))}</div><div class="s">${past.length} installment(s)</div></div>
+  </div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h3>Payments received</h3>${canPay()?`<button class="btn pri" onclick="recordPayment()">Record payment</button>`:''}</div>
+    <table><tr><th>Date</th><th>Borrower / note</th><th>Books</th><th class="n">Amount</th><th class="n">Interest earned</th><th class="n">Principal</th><th class="n">Prepaid / credit</th><th>Method / deposit</th><th>Cleared</th><th>QuickBooks</th><th></th></tr>
+    ${D.pays.map(x => `<tr><td>${fmtD(x.p.date)}${x.p.estimated?' <span class="pill p-warn">assumed</span>':''}</td><td>${esc(x.b.name)}<div class="small muted">${esc(x.l.ref)}</div></td><td>${lenderPill(x.books)}</td>
+      <td class="n">${$(x.p.amount)}</td><td class="n">${$(x.al.interest-x.al.prepaid)}</td><td class="n">${$(x.al.principal)}</td><td class="n">${(x.al.credit+x.al.prepaid)?$(x.al.credit+x.al.prepaid):'—'}</td>
+      <td class="small">${esc(x.p.method||'')}${x.p.depositTo?'<div class="muted">'+esc(x.p.depositTo)+'</div>':''}${x.p.bankRef?'<div class="muted">Ref '+esc(x.p.bankRef)+'</div>':''}</td>
+      <td><label class="small"><input type="checkbox" ${x.p.clearedDate?'checked':''} ${canPay()?'':'disabled'} onchange="toggleCleared('${x.p.id}',this.checked)"> ${x.p.clearedDate?fmtD(x.p.clearedDate):''}</label></td>
+      <td class="small">${x.p.qbExported?'Exported '+fmtD(x.p.qbExported):'<span class="muted">Not yet</span>'}</td>
+      <td>${canPay()?`<button class="btn sm" onclick="editPayment('${x.p.id}')">Edit</button>`:''}</td></tr>`).join('') || '<tr><td colspan=11 class="muted">No payments received this month.</td></tr>'}
+    ${D.pays.length ? `<tr><th colspan=3>Total</th><th class="n">${$(sum(D.pays,x=>x.p.amount))}</th><th class="n">${$(sum(D.pays,x=>x.al.interest-x.al.prepaid))}</th><th class="n">${$(sum(D.pays,x=>x.al.principal))}</th><th class="n">${$(sum(D.pays,x=>x.al.credit+x.al.prepaid))}</th><th colspan=4></th></tr>` : ''}</table>
+    <p class="small muted">Interest and principal show how each payment was applied: oldest installment first, interest before principal. Interest applied to a month that has not started yet (like IDG's November overage toward December) is booked as prepaid interest, and anything beyond the schedule is held as a borrower credit.</p></div>
+  ${D.advs.length ? `<div class="card"><h3>Loan advances (money out)</h3><table><tr><th>Date</th><th>Borrower / note</th><th>Books</th><th class="n">Advance</th><th class="n">Fee netted</th><th class="n">Cash out</th><th>Note</th></tr>
+    ${D.advs.map(x => { const fee = advFee(x.l, x.i); return `<tr><td>${fmtD(x.ad.date)}</td><td>${esc(x.b.name)}<div class="small muted">${esc(x.l.ref)}</div></td><td>${lenderPill(x.books)}</td><td class="n">${$(x.ad.amount)}</td><td class="n">${fee?$(fee):'—'}</td><td class="n">${noCash(x.ad)?'No cash':$(x.ad.amount-fee)}</td><td class="small">${esc(x.ad.note||'')}${noCash(x.ad)?'<div class="muted">Left out of QuickBooks exports</div>':''}</td></tr>`; }).join('')}</table></div>` : ''}
+  <div class="card"><h3>Due this month and past due</h3>
+    <table><tr><th>Due</th><th>Borrower / note</th><th>Books</th><th>Period</th><th class="n">Interest</th><th class="n">Principal</th><th class="n">Paid</th><th class="n">Open</th><th>Status</th></tr>
+    ${D.due.map(x => `<tr class="click" onclick="location.hash='#/loans/${x.l.id}/schedule'"><td>${fmtD(x.r.due)}</td><td>${esc(x.b.name)}<div class="small muted">${esc(x.l.ref)}</div></td><td>${lenderPill(x.books)}</td><td class="small">${esc(x.r.period)}</td><td class="n">${$(x.r.interest)}</td><td class="n">${$(x.r.principal)}</td><td class="n">${$(x.r.paid)}</td><td class="n">${$(x.r.open)}</td><td>${pill(...STATE[x.r.state])}${x.r.dpd?` <span class="small muted">${x.r.dpd} days</span>`:''}</td></tr>`).join('') || '<tr><td colspan=9 class="muted">Nothing due.</td></tr>'}</table></div>
+  <div class="card"><h3>Borrower credits held</h3>
+    ${D.credits.map(x => `<div class="flag done"><b>${esc(x.b.name)}</b> · ${esc(x.l.ref)} (${booksOn(x.l, D.e)} books): ${$(x.g.credit)} overpaid and held as a credit. Book it to ${esc(QB(booksOn(x.l, D.e)).credits)} until it is applied or refunded.</div>`).join('') || '<p class="muted">No credits held.</p>'}</div>
+  ${books.map(k => { const B = D.bal.filter(x => x.books===k); return `<div class="card"><h3>${k==='AHE'?'AHE books (Alliance for Health Equity)':'AEV books (Alliance for Economic Vitality)'} · balances at ${fmtD(D.e)}</h3>
+    <table><tr><th>Note</th><th>Status</th><th class="n">Advanced</th><th class="n">Principal repaid</th><th class="n">Principal outstanding</th><th class="n">Interest due, unpaid</th><th class="n">Accrued interest</th><th class="n">Credits</th></tr>
+    ${B.map(x => `<tr class="click" onclick="location.hash='#/loans/${x.l.id}'"><td style="white-space:nowrap">${esc(x.b.name)}<div class="small muted">${esc(x.l.ref)}${x.l.assignment==='pending'?' · moving to AEV':''}</div></td><td>${esc(STATUS[x.l.status])}</td><td class="n">${$(x.drawn)}</td><td class="n">${$(x.princ)}</td><td class="n"><b>${$(x.out)}</b></td><td class="n">${$(x.billedUnpaid)}</td><td class="n">${$(x.accrued)}</td><td class="n">${x.cred?$(x.cred):'—'}</td></tr>`).join('') || '<tr><td colspan=8 class="muted">No loans on these books.</td></tr>'}
+    ${B.length ? `<tr><th colspan=2>Total</th><th class="n">${$(sum(B,x=>x.drawn))}</th><th class="n">${$(sum(B,x=>x.princ))}</th><th class="n">${$(sum(B,x=>x.out))}</th><th class="n">${$(sum(B,x=>x.billedUnpaid))}</th><th class="n">${$(sum(B,x=>x.accrued))}</th><th class="n">${$(sum(B,x=>x.cred))}</th></tr>` : ''}</table>
+    <p class="small muted">Principal outstanding should tie to ${esc(QB(k).notes)} in ${k}'s QuickBooks. Accrued interest is earned through month end but not yet due, an estimate for month-end entries. "Moving to AEV" means the board approved the assignment but it has not been executed.</p></div>`; }).join('')}
+  <div class="card"><h3>QuickBooks export · ${month}</h3>
+    <p class="small">One journal entry per payment and per advance, on the books of the lender that holds the note. Import into each lender's own QuickBooks company.</p>
+    <label class="small"><input type="checkbox" id="qbnew" checked> Only payments not already exported</label>
+    <div class="row" style="margin-top:10px">${['AEV','AHE'].map(k => `<button class="btn pri" onclick="qbExport('${month}','${k}','csv')">${k}: QuickBooks Online (CSV)</button><button class="btn" onclick="qbExport('${month}','${k}','iif')">${k}: QuickBooks Desktop (IIF)</button>`).join('')}</div>
+    <div class="row" style="margin-top:8px"><button class="btn" onclick="reconCSV('${month}')">Reconciliation workbook (CSV)</button><a class="btn" href="#/quickbooks">Account mapping and live connection</a></div></div>`;
+}
+
+// First advance carries the closing fee when it was netted from the disbursement.
+const noCash = ad => ad.noCash || /no new money|restated/i.test(ad.note||'');
+function advFee(l, i){ if (!l.fee || i !== 0) return 0; return l.feeNetted === false ? 0 : l.fee; }
+
+function qbLines(month, lid, onlyNew){
+  const D = (() => { const keep = RECON_L; RECON_L = lid; try { return reconData(month); } finally { RECON_L = keep; } })();
+  const m = QB(lid), out = [], used = [];
+  for (const x of D.pays){
+    if (onlyNew && x.p.qbExported) continue;
+    const no = `${x.l.ref}-P${x.p.date.replace(/-/g,'')}`, memo = `Loan payment ${x.l.ref}${x.p.method?' · '+x.p.method:''}${x.p.bankRef?' · ref '+x.p.bankRef:''}`;
+    const L = [{ acct:m.cash, dr:x.p.amount }];
+    if (x.al.interest - x.al.prepaid) L.push({ acct:m.interest, cr:x.al.interest - x.al.prepaid });
+    if (x.al.prepaid) L.push({ acct:m.credits, cr:x.al.prepaid, memo:'prepaid interest' });
+    if (x.al.principal) L.push({ acct:m.notes, cr:x.al.principal });
+    if (x.al.credit) L.push({ acct:m.credits, cr:x.al.credit });
+    out.push({ no, date:x.p.date, name:x.b.name, memo, lines:L }); used.push(x.p.id);
+  }
+  for (const x of D.advs){
+    if (noCash(x.ad)) continue;
+    const fee = advFee(x.l, x.i), no = `${x.l.ref}-A${x.ad.date.replace(/-/g,'')}`;
+    const L = [{ acct:m.notes, dr:x.ad.amount }, { acct:m.cash, cr:x.ad.amount - fee }]; if (fee) L.push({ acct:m.fees, cr:fee });
+    out.push({ no, date:x.ad.date, name:x.b.name, memo:`Loan advance ${x.l.ref}${fee?' · closing fee netted':''}`, lines:L });
+  }
+  return { entries: out, used, cls: m.cls };
+}
+const csvCell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g,'""')}"` : String(v);
+function qbExport(month, lid, fmt){
+  const onlyNew = document.getElementById('qbnew')?.checked !== false;
+  const { entries, used, cls } = qbLines(month, lid, onlyNew);
+  if (!entries.length){ alert(`No ${lid} transactions to export for ${month}${onlyNew?' that have not already been exported':''}.`); return; }
+  const amt = c => (c/100).toFixed(2); let text;
+  if (fmt === 'csv'){
+    const rows = [['Journal No','Journal Date','Account Name','Debits','Credits','Description','Name','Class']];
+    for (const j of entries) for (const ln of j.lines) rows.push([j.no, mdy(j.date), ln.acct, ln.dr?amt(ln.dr):'', ln.cr?amt(ln.cr):'', j.memo, j.name, cls||'']);
+    text = rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+    download(`${lid}-quickbooks-online-journal-${month}.csv`, text, 'text/csv');
+  } else {
+    const tab = a => a.map(v => String(v ?? '').replace(/[\t\r\n]/g,' ')).join('\t');
+    const rows = [tab(['!TRNS','TRNSID','TRNSTYPE','DATE','ACCNT','NAME','CLASS','AMOUNT','DOCNUM','MEMO']), tab(['!SPL','SPLID','TRNSTYPE','DATE','ACCNT','NAME','CLASS','AMOUNT','DOCNUM','MEMO']), '!ENDTRNS'];
+    for (const j of entries){ j.lines.forEach((ln, i) => rows.push(tab([i?'SPL':'TRNS', '', 'GENERAL JOURNAL', mdy(j.date), ln.acct, j.name, cls||'', ln.dr?amt(ln.dr):'-'+amt(ln.cr), j.no, j.memo]))); rows.push('ENDTRNS'); }
+    download(`${lid}-quickbooks-desktop-journal-${month}.iif`, rows.join('\r\n') + '\r\n', 'text/plain');
+  }
+  if (used.length && canPay() && confirm(`Mark these ${used.length} payment(s) as exported to ${lid}'s QuickBooks? They will be skipped next time "Only payments not already exported" is ticked.`)){
+    for (const id of used) byId(DB.payments, id).qbExported = TODAY; save(); render(); }
+}
+function reconCSV(month){
+  const keep = RECON_L; RECON_L = 'all'; const D = reconData(month); RECON_L = keep;
+  const a = c => (c/100).toFixed(2), R = [['Section','Date','Lender books','Borrower','Note','Amount','Interest earned','Principal','Prepaid or credit','Method','Deposited to','Bank ref','Cleared','QuickBooks exported','Status']];
+  for (const x of D.pays) R.push(['Payment received', x.p.date, x.books, x.b.name, x.l.ref, a(x.p.amount), a(x.al.interest-x.al.prepaid), a(x.al.principal), a(x.al.credit+x.al.prepaid), x.p.method||'', x.p.depositTo||'', x.p.bankRef||'', x.p.clearedDate||'', x.p.qbExported||'', x.p.estimated?'assumed':'']);
+  for (const x of D.advs) R.push(['Advance', x.ad.date, x.books, x.b.name, x.l.ref, a(x.ad.amount), '', '', '', '', '', '', '', '', advFee(x.l,x.i)?'fee netted '+a(advFee(x.l,x.i)):'']);
+  for (const x of D.due) R.push(['Installment due', x.r.due, x.books, x.b.name, x.l.ref, a(x.r.total), a(x.r.interest), a(x.r.principal), '', '', '', '', '', '', `${STATE[x.r.state][0]}; open ${a(x.r.open)}`]);
+  for (const x of D.bal) R.push(['Balance at month end', D.e, x.books, x.b.name, x.l.ref, a(x.out), a(x.billedUnpaid), a(x.princ), a(x.cred), '', '', '', '', '', `advanced ${a(x.drawn)}; accrued interest ${a(x.accrued)}`]);
+  download(`aev-ahe-reconciliation-${month}.csv`, R.map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
+}
+
+function vQuickBooks(){
+  const can = canPay(), f = (lid, k, label) => `<label>${label}<input value="${esc(QB(lid)[k])}" ${can?'':'disabled'} onchange="setQB('${lid}','${k}',this.value)"></label>`;
+  return `<h2>QuickBooks</h2>
+  <div class="card"><h3>Account mapping</h3><p class="small muted">Use the account names exactly as they appear in each lender's QuickBooks chart of accounts. Exports use these names.</p>
+    <div class="grid g2">${['AEV','AHE'].map(lid => `<div><h4>${lid} books</h4><form class="f" style="grid-template-columns:1fr" onsubmit="return false">
+      ${f(lid,'cash','Bank account payments are deposited to')}${f(lid,'notes','Notes receivable (loan principal)')}${f(lid,'interest','Interest income')}${f(lid,'credits','Borrower credits / unapplied payments (liability)')}${f(lid,'fees','Loan fee income')}${f(lid,'cls','Class (optional)')}</form></div>`).join('')}</div></div>
+  <div class="card"><h3>How exports work today</h3><ol class="small">
+    <li>Open <a href="#/recon">Reconciliation</a>, pick the month, match payments to the bank statement and tick Cleared.</li>
+    <li>Download the journal file for each lender. QuickBooks Online: Settings ⚙ › Import data › Journal entries, then upload the CSV and map the columns. QuickBooks Desktop: File › Utilities › Import › IIF Files.</li>
+    <li>Each payment becomes one journal entry: debit the bank, credit interest income and notes receivable as the payment was applied, and credit prepaid interest or overpayments to the borrower credits account. Move prepaid interest to income when that month is earned. Advances debit notes receivable and credit the bank, with any netted closing fee to fee income.</li>
+    <li>The borrower goes in the Name column. Add each borrower as a customer in QuickBooks first, or QuickBooks will offer to create them during import.</li></ol></div>
+  <div class="card"><h3>Live QuickBooks Online connection</h3><p class="small">Not connected yet. A live link would post these same entries straight into QuickBooks Online and pull back the bank-matched status. It needs:</p><ul class="small">
+    <li>AEV's own QuickBooks Online company (still being set up by Countryside Accounting). AHE-held notes stay on AHE's company until they are assigned.</li>
+    <li>An Intuit Developer app (free) owned by AEV, with its production keys, and a QuickBooks admin on each company to approve the connection once.</li>
+    <li>Agreement with Countryside Accounting on the account mapping above, and whether borrowers are QuickBooks customers.</li></ul></div>`;
+}
+function setQB(lid, k, v){ if (!canPay()) return; DB.quickbooks = DB.quickbooks || {}; DB.quickbooks[lid] = Object.assign({}, (DB.quickbooks[lid]||{}), { [k]: v.trim() }); save(); }
 
 /* ---------- invoices: one per note per installment, from the lender of record ---------- */
 const INV = () => Object.assign({ leadDays:10, cc:'', signature:'Alliance for Economic Vitality loan servicing' }, DB.invoicing||{});
@@ -705,7 +872,7 @@ function emailHTML(x){ // inline-styled copy of the statement for email clients
   <p style="font-size:12px;color:#8a9384">Questions about this statement? Reply to this email.</p></div>`;
 }
 function emailItem(x){ return { number:x.num, loanId:x.l.id, due:x.r.due, amount:x.r.open+x.prior, subject:`Payment statement ${x.num}: ${$(x.r.open+x.prior)} due ${fmtD(x.r.due)}`, html:emailHTML(x), text:invoiceText(x) }; }
-async function sendStatements(month, test){
+async function sendStatements(month, test){ if (!canEdit()) return;
   const L = invItems(month).filter(x => x.r.state!=='paid' && !(x.rec&&x.rec.sent));
   const ready = L.filter(x => billTo(x.b)), missing = L.filter(x => !billTo(x.b));
   const items = test ? L.slice(0,1) : ready;
@@ -797,7 +964,7 @@ async function loadPortalAccess(id){
   const users = u.data||[], inv = (i.data||[]).filter(x=>!users.some(y=>y.email.toLowerCase()===x.email.toLowerCase()));
   el.innerHTML = users.map(x=>`${pill('Active','p-ok')} ${esc(x.email)}`).join('<br>') + (users.length&&inv.length?'<br>':'') + inv.map(x=>`${pill('Invited '+fmtD(x.invited_at.slice(0,10)),'p-mute')} ${esc(x.email)}`).join('<br>') || 'No portal accounts yet.';
 }
-async function inviteBorrower(id){
+async function inviteBorrower(id){ if (!canEdit()) return;
   const b = byId(DB.borrowers,id);
   const email = prompt(`Invite someone from ${b.name} to the borrower portal.\n\nThey will get an email with a link to set a password, and will see only ${b.name}'s loans.\n\nEmail address:`, b.billingEmail||b.email||'');
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return;
@@ -1010,7 +1177,7 @@ async function saveUpload(){
     save(); await saving; UP = null; location.hash = '#/loans/' + lid;
   } catch(e){ console.error(e); alert('Could not save: ' + (e.message||e)); btn.disabled = false; btn.textContent = 'Create loan and save document'; }
 }
-async function attachUploadTo(loanId){
+async function attachUploadTo(loanId){ if (!canEdit()) return;
   try { const l = byId(DB.loans, loanId), ex = { ...UP.parsed }; delete ex.found; await storeFile(UP.file, loanId, l.borrowerId, 'agreement', ex, UP.text); save(); await saving; UP = null; location.hash = '#/loans/' + loanId + '/documents'; }
   catch(e){ alert('Could not save: ' + (e.message||e)); }
 }
@@ -1032,8 +1199,8 @@ function showExtract(id){
 
 /* ---------- dialogs + actions ---------- */
 const dlg = document.getElementById('dlg');
-function openDlg(title, fields, onSave){
-  if (!canEdit()){ alert('Your account can view but not change data.'); return; }
+function openDlg(title, fields, onSave, payOnly){
+  if (!(payOnly ? canPay() : canEdit())){ alert('Your account can view but not change data.'); return; }
   dlg.innerHTML = `<h3>${esc(title)}</h3><form class="f" id="dlgf">${fields}</form><div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="dlg.close()">Cancel</button><button class="btn pri" id="dlgok">Save</button></div>`;
   dlg.showModal();
   document.getElementById('dlgok').onclick = () => { const fd = Object.fromEntries(new FormData(document.getElementById('dlgf'))); if (onSave(fd) !== false){ save(); dlg.close(); render(); } };
@@ -1053,20 +1220,32 @@ function recordPayment(loanId){
     S('method','Method',[['ACH','ACH / electronic'],['Check','Check'],['Wire','Wire'],['Other','Other']],'ACH') +
     F('depositTo','Deposited to', lender(l0.lender).short+' account') + TA('note','Note'),
     fd => { const a = toC(fd.amount); if (!a || !fd.date) { alert('Enter a date and amount.'); return false; }
-      DB.payments.push({ id:uid('PM'), loanId:fd.loanId, date:fd.date, amount:a, method:fd.method, depositTo:fd.depositTo, note:fd.note }); });
+      DB.payments.push({ id:uid('PM'), loanId:fd.loanId, date:fd.date, amount:a, method:fd.method, depositTo:fd.depositTo, note:fd.note }); }, true);
 }
-function delPayment(pid){ if (!confirm('Delete this payment?')) return; DB.payments = DB.payments.filter(p=>p.id!==pid); save(); render(); }
+function editPayment(pid){
+  const p = byId(DB.payments, pid), l = byId(DB.loans, p.loanId);
+  openDlg(`Payment · ${borrower(l.borrowerId).name} · ${l.ref}`,
+    F('date','Date received',p.date,'date') + F('amount','Amount ($)',(p.amount/100).toFixed(2),'text','inputmode="decimal"') +
+    S('method','Method',[['ACH','ACH / electronic'],['Check','Check'],['Wire','Wire'],['Other','Other']],p.method||'ACH') +
+    F('depositTo','Deposited to',p.depositTo||'') + F('clearedDate','Cleared the bank on',p.clearedDate||'','date') + F('bankRef','Bank / deposit reference',p.bankRef||'') +
+    (p.estimated ? `<label style="grid-column:1/-1"><span><input type="checkbox" name="confirmed" style="width:auto"> Date and amount confirmed against the bank (removes the "assumed" tag)</span></label>` : '') + TA('note','Note',p.note||''),
+    fd => { const a = toC(fd.amount); if (!a || !fd.date) { alert('Enter a date and amount.'); return false; }
+      Object.assign(p, { date:fd.date, amount:a, method:fd.method, depositTo:fd.depositTo, clearedDate:fd.clearedDate||null, bankRef:fd.bankRef||null, note:fd.note });
+      if (fd.confirmed) p.estimated = false; }, true);
+}
+function toggleCleared(pid, on){ if (!canPay()) return; const p = byId(DB.payments,pid); p.clearedDate = on ? (p.clearedDate || p.date) : null; save(); render(); }
+function delPayment(pid){ if (!canEdit()) return; if (!confirm('Delete this payment?')) return; DB.payments = DB.payments.filter(p=>p.id!==pid); save(); render(); }
 function confirmReset(){ return confirm('Replace all data in this browser with the starting data? Export first if you want to keep your changes.'); }
 function resetData(){ DB = seed(); save(); location.hash = '#/'; render(); }
-function toggleFlag(id,i){ const f = byId(DB.loans,id).flags[i]; f.resolved = !f.resolved; save(); render(); }
+function toggleFlag(id,i){ if (!canEdit()) return; const f = byId(DB.loans,id).flags[i]; f.resolved = !f.resolved; save(); render(); }
 function addFlag(id){ openDlg('Add open item', S('kind','Kind',[['confirm','To confirm'],['policy','Policy exception']],'confirm')+TA('text','Item'), fd => { if(!fd.text) return false; byId(DB.loans,id).flags.push({kind:fd.kind,text:fd.text}); }); }
-function toggleCheck(id,i){ const c = byId(DB.loans,id).checklist[i]; c.done = !c.done; c.date = c.done ? TODAY : undefined; save(); render(); }
+function toggleCheck(id,i){ if (!canEdit()) return; const c = byId(DB.loans,id).checklist[i]; c.done = !c.done; c.date = c.done ? TODAY : undefined; save(); render(); }
 function addCheck(id){ openDlg('Add step', TA('text','Step'), fd => { if(!fd.text) return false; byId(DB.loans,id).checklist.push({text:fd.text,done:false}); }); }
 function markAssigned(id){ openDlg('Assignment executed', F('date','Date executed',TODAY,'date') + '<p class="small muted" style="grid-column:1/-1">The lender of record changes to AEV. Payments already received stay on the loan history.</p>', fd => { const l = byId(DB.loans,id); l.lender='AEV'; l.assignment='assigned'; l.assignedDate=fd.date; l.flags.push({kind:'confirm', text:`Assignment executed ${fd.date}. Confirm CAS journal entries and borrower notice.`}); }); }
 function addSession(bid, lid){ openDlg('Log development services session', F('date','Date',TODAY,'date') + S('loanId','Loan',[['','(general)'],...DB.loans.filter(l=>l.borrowerId===bid).map(l=>[l.id,l.ref])], lid||'') + F('participants','Participants') + TA('topics','Topics covered') + TA('followUp','Follow-up items'),
   fd => { DB.sessions.push({id:uid('S'), borrowerId:bid, loanId:fd.loanId, date:fd.date, participants:fd.participants, topics:fd.topics, followUp:fd.followUp}); }); }
-function markSent(num, lid, due, amount, to){ if (DB.invoices.some(x=>x.number===num)) return; DB.invoices.push({id:uid('I'), number:num, loanId:lid, due, amount, sent:TODAY, sentTo:to||null}); save(); render(); }
-function markAllSent(month){ for (const x of invItems(month)) if (x.r.state!=='paid' && !(x.rec&&x.rec.sent)) DB.invoices.push({id:uid('I'), number:x.num, loanId:x.l.id, due:x.r.due, amount:x.r.open+x.prior, sent:TODAY, sentTo:billTo(x.b)||null}); save(); render(); }
+function markSent(num, lid, due, amount, to){ if (!canEdit()) return; if (DB.invoices.some(x=>x.number===num)) return; DB.invoices.push({id:uid('I'), number:num, loanId:lid, due, amount, sent:TODAY, sentTo:to||null}); save(); render(); }
+function markAllSent(month){ if (!canEdit()) return; for (const x of invItems(month)) if (x.r.state!=='paid' && !(x.rec&&x.rec.sent)) DB.invoices.push({id:uid('I'), number:x.num, loanId:x.l.id, due:x.r.due, amount:x.r.open+x.prior, sent:TODAY, sentTo:billTo(x.b)||null}); save(); render(); }
 function addAdvance(id){ openDlg('Record advance', F('date','Date',TODAY,'date') + F('amount','Amount ($)','') + TA('note','Note'), fd => { const l = byId(DB.loans,id); const a = toC(fd.amount); const tot = l.advances.reduce((t,x)=>t+x.amount,0); if (!a || tot + a > l.amount){ alert('Advance must be positive and within the commitment.'); return false; } l.advances.push({date:fd.date, amount:a, note:fd.note}); }); }
 function closeLoan(id){ const l = byId(DB.loans,id); openDlg('Record closing', F('date','Closing date (first advance)',TODAY,'date') + F('adv','First advance ($)',(l.firstAdvance/100).toFixed(2)) + `<p class="small muted" style="grid-column:1/-1">The fee of ${$(l.fee||0)} is netted from the first disbursement. The payment schedule is generated from this date.</p>`,
   fd => { l.closingDate = fd.date; l.interestStart = fd.date; l.status = 'active'; l.advances = [{date:fd.date, amount:toC(fd.adv), note:`Net disbursement ${$(toC(fd.adv)-(l.fee||0))}`}];
