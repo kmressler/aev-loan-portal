@@ -86,13 +86,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const uid = p => p + '_' + Math.random().toString(36).slice(2,9);
 
 /* ---------- seed data from the uploaded files (Dec 2026) ---------- */
-function seed(){ return { version:1, lenders:[], products:[], productNotes:'', borrowers:[], loans:[], payments:[], sessions:[], invoices:[] }; } // hosted build: data lives in Supabase
+function seed(){ return { version:1, lenders:[], products:[], productNotes:'', borrowers:[], loans:[], payments:[], sessions:[], invoices:[], documents:[] }; } // hosted build: data lives in Supabase
 
 /* ---------- state ---------- */
 /* ---------- storage: local (this browser) or cloud (Supabase) ---------- */
 const CONFIG = { supabaseUrl: 'https://scpdmtdcirsutalgcwlu.supabase.co', supabaseKey: 'sb_publishable_gvS5IFfaaEVWKzFeim8VFg_g5HRjhZU' };   // filled in for the hosted version
 const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
-const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices'];
+const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents'];
 const SKIP = new Set(['created_at','updated_at','created_by']);
 const snake = k => k.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_,c) => c.toUpperCase());
@@ -100,7 +100,8 @@ const rowOut = o => { const r = {}; for (const [k,v] of Object.entries(o)) if (v
 const rowIn = r => { const o = {}; for (const [k,v] of Object.entries(r)) if (!SKIP.has(k)) o[camel(k)] = v; return o; };
 let sb = null, ME = null, SNAP = {}, LOADED_AT = 0, saving = Promise.resolve();
 let NEED_PW = /type=(invite|recovery)/.test(location.hash);
-let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], productNotes:'' } : load();
+let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], documents:[], productNotes:'' } : load();
+DB.documents = DB.documents || [];
 function load(){ try { const s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){} return seed(); }
 function save(){
   if (!CLOUD){ localStorage.setItem(STORE_KEY, JSON.stringify(DB)); return; }
@@ -309,6 +310,7 @@ function render(){
     app.innerHTML =
       v==='' ? vDash() :
       v==='loans' ? (h[1] ? vLoan(h[1], h[2]) : vLoans()) :
+      v==='upload' ? vUpload() :
       v==='payments' ? vPayments() :
       v==='invoices' ? (h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
       v==='borrowers' ? (h[1] ? vBorrower(h[1]) : vBorrowers()) :
@@ -374,7 +376,7 @@ function vLoans(){
     <td class="n">${$0(l.amount)}</td><td class="n">${l.status==='active'?$(g.principal):'—'}</td>
     <td class="n">${l.rate!=null?l.rate+'%':'—'}</td><td>${fmtD(l.maturity)}</td>
     <td>${loanHealth(l,g)}</td><td>${g.next?fmtD(g.next.due)+'<div class="small muted">'+$(g.next.open)+'</div>':'—'}</td></tr>`; }).join('');
-  return `<div class="row" style="justify-content:space-between"><h2>Loans</h2><button class="btn pri" onclick="newLoan()">New loan</button></div>
+  return `<div class="row" style="justify-content:space-between"><h2>Loans</h2><div class="row"><a class="btn pri" href="#/upload">New loan from agreement</a><button class="btn" onclick="newLoan()">New loan (blank)</button></div></div>
   <div class="card"><table><tr><th>Borrower</th><th>Product</th><th>Lender of record</th><th class="n">Amount</th><th class="n">Principal out</th><th class="n">Rate</th><th>Maturity</th><th>Status</th><th>Next due</th></tr>${rows}</table></div>`;
 }
 
@@ -444,9 +446,16 @@ function vLoan(id, tab){
       <div class="card"><h3>Development services sessions</h3>${sessionsTable(DB.sessions.filter(s=>s.loanId===id||(!s.loanId&&s.borrowerId===l.borrowerId)))}
       <button class="btn" style="margin-top:8px" onclick="addSession('${l.borrowerId}','${id}')">Log session</button></div>`;
   }
+  if (tab==='documents'){
+    const ds = DB.documents.filter(d => d.loanId === id).sort((a,b) => String(b.uploadedAt||'').localeCompare(String(a.uploadedAt||'')));
+    body = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Documents</h3><label class="btn pri">Upload document<input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" style="display:none" onchange="attachDoc('${id}', this.files[0])"></label></div>
+      <table><tr><th>Name</th><th>Kind</th><th>Uploaded</th><th class="n">Size</th><th></th></tr>
+      ${ds.map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.kind||'')}</td><td>${d.uploadedAt?fmtD(String(d.uploadedAt).slice(0,10)):'—'}</td><td class="n">${d.size?Math.round(d.size/1024).toLocaleString()+' KB':''}</td><td class="row">${CLOUD?`<button class="btn sm" onclick="openDoc('${d.id}')">Open</button>`:''}${d.extracted?`<button class="btn sm" onclick="showExtract('${d.id}')">What was read</button>`:''}</td></tr>`).join('') || '<tr><td colspan=5 class="muted">No documents yet.</td></tr>'}
+      </table>${CLOUD?'':'<p class="small muted">This local copy keeps only the document name. Files are stored once the portal is used online.</p>'}</div>`;
+  }
   return `<div class="small"><a href="#/loans">Loans</a> /</div>
     <div class="row" style="justify-content:space-between"><h2>${esc(b.name)} · ${$0(l.amount)} <span class="muted" style="font-weight:400">${esc(l.ref)}</span></h2><div>${lenderPill(l.lender)} ${loanHealth(l,g)}</div></div>
-    <div class="tabs">${T_('overview','Overview')}${T_('schedule','Payment schedule')}${T_('payments','Payments')}${T_('process','Process & services')}</div>${body}`;
+    <div class="tabs">${T_('overview','Overview')}${T_('schedule','Payment schedule')}${T_('payments','Payments')}${T_('process','Process & services')}${T_('documents','Documents')}</div>${body}`;
 }
 
 function sessionsTable(ss){
@@ -526,6 +535,206 @@ function vSettings(){
   `<div class="card"><h3>Where your data lives</h3><p>This copy keeps everything in this browser on this computer. Nothing is sent anywhere. Use Export to back it up or move it to another computer.</p>
   <div class="row"><button class="btn pri" onclick="exportData()">Export data (JSON)</button><label class="btn">Import data<input type="file" accept=".json" style="display:none" onchange="importData(this.files[0])"></label><button class="btn" onclick="exportCSV()">Export payments (CSV)</button><button class="btn" onclick="if(confirmReset())resetData()">Reset to starting data</button></div></div>`}
   <div class="card"><h3>Lenders and payment instructions</h3>${DB.lenders.map((l,i)=>`<form class="f" onsubmit="return false" style="margin-bottom:14px"><label>Lender<input value="${esc(l.name)}" disabled></label><label>Bank<input value="${esc(l.bank)}" onchange="DB.lenders[${i}].bank=this.value;save()"></label><label style="grid-column:1/-1">Remittance text on invoices<textarea onchange="DB.lenders[${i}].remit=this.value;save()">${esc(l.remit)}</textarea></label></form>`).join('')}</div>`;
+}
+
+/* ---------- loan agreement text -> proposed loan fields (heuristic) ---------- */
+const NUMW = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,eighteen:18,twenty:20,twenty_four:24,thirty:30,thirty_six:36,forty_eight:48,sixty:60};
+const MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+function toNum(w){ if (w == null) return null; w = String(w).toLowerCase().replace(/-/g,'_').trim(); return /^\d+$/.test(w) ? +w : (NUMW[w] ?? null); }
+function money(s){ return s == null ? null : Math.round(parseFloat(String(s).replace(/[,$\s]/g,''))*100); }
+function isoDate(s){
+  if (!s) return '';
+  let m = s.match(/([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/);
+  if (m){ const mi = MONTHS.findIndex(x => x.startsWith(m[1].toLowerCase().slice(0,3))); if (mi >= 0) return `${m[3]}-${String(mi+1).padStart(2,'0')}-${m[2].padStart(2,'0')}`; }
+  m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (m){ const y = m[3].length === 2 ? '20'+m[3] : m[3]; return `${y}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`; }
+  return '';
+}
+function parseAgreement(raw, products){
+  const t = raw.replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/\r/g,'');
+  const flat = t.replace(/\s+/g,' ');
+  const out = { found:{} };
+  const hit = (k, v, src) => { if (v !== null && v !== undefined && v !== '' && out[k] === undefined){ out[k] = v; out.found[k] = src ? src.trim().slice(0,160) : ''; } };
+  let m;
+  // lender
+  m = flat.match(/between (The )?Alliance for (Economic Vitality|Health Equity)/i) || flat.match(/order of (The )?Alliance for (Economic Vitality|Health Equity)/i);
+  if (m) hit('lender', /economic/i.test(m[2]) ? 'AEV' : 'AHE', m[0]);
+  // borrower: ... ("Lender"), and NAME, a STATE ENTITY, ADDRESS ("Borrower")
+  m = flat.match(/\("?Lender"?\),?\s+and\s+(.+?),\s+an?\s+([^,]+?),\s+(.{5,120}?)\s*\("?Borrower"?\)/i);
+  if (m){ hit('borrowerName', m[1].trim(), m[0]); hit('borrowerEntity', m[2].trim(), m[2]); hit('borrowerAddress', m[3].replace(/,\s*$/,'').trim(), m[3]); }
+  else if ((m = flat.match(/([A-Z][\w&.,' -]{2,60}?(?:LLC|Inc\.?|Corporation|Corp\.?|L\.P\.|Company|Foundation|Association))\s*,?\s*(?:a |an )[^("]{0,80}\("?Borrower"?\)/))) hit('borrowerName', m[1].trim(), m[0]);
+  if (out.borrowerEntity) hit('borrowerType', /nonprofit|non-profit|charit/i.test(out.borrowerEntity) ? 'Nonprofit' : 'Business', out.borrowerEntity);
+  m = flat.match(/BORROWER:\s*([^\n]{3,60}?)\s+By:/i); if (m && !out.borrowerName) hit('borrowerName', m[1].trim(), m[0]);
+  m = flat.match(/By:\s*\S*\s*Date:?\s*\S*\s*([A-Z][a-z]+ [A-Z][a-z]+),\s*(Sole Member|Member|Managing Member|President|Owner|CEO|Executive Director)/);
+  if (m) hit('signer', `${m[1]} (${m[2].toLowerCase()})`, m[0]);
+  // product
+  for (const p of (products||[])){ const short = p.name.replace(/^Nonprofit & Small Business /,''); if (new RegExp(short.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i').test(flat)){ hit('productId', p.id, short); break; } }
+  // amounts
+  m = flat.match(/lend(?:s)? Borrower (?:up to )?\$\s?([\d,]+(?:\.\d\d)?)/i) || flat.match(/principal (?:sum|amount) of [^$]{0,60}\$\s?([\d,]+(?:\.\d\d)?)/i) || flat.match(/\$\s?([\d,]+(?:\.\d\d)?)\s*\(the "?(?:Commitment|Loan|Principal)/i) || flat.match(/Principal Amount\s*\$?\s?([\d,]+(?:\.\d\d)?)/i);
+  if (m) hit('amount', money(m[1]), m[0]);
+  out.isLine = /line of credit/i.test(flat);
+  m = flat.match(/advance \$\s?([\d,]+(?:\.\d\d)?) at closing/i) || flat.match(/first advance (?:of|is) \$\s?([\d,]+(?:\.\d\d)?)/i);
+  if (m) hit('firstAdvance', money(m[1]), m[0]);
+  m = flat.match(/(\d{1,2}(?:\.\d{1,3})?)\s*(?:percent|%)\s*(?:per (?:year|annum)|annual|fixed)/i) || flat.match(/interest rate(?: of|:)?\s*(\d{1,2}(?:\.\d{1,3})?)\s*(?:percent|%)/i);
+  if (m) hit('rate', parseFloat(m[1]), m[0]);
+  m = flat.match(/\$\s?([\d,]+(?:\.\d\d)?)\s*(?:origination|loan|closing|commitment)?\s*fee/i) || flat.match(/fee (?:of|is|paid at closing[^$]{0,30})\s*\$?\s?([\d,]+(?:\.\d\d)?)/i);
+  if (m) hit('fee', money(m[1]), m[0]);
+  // repayment structure
+  m = flat.match(/interest only for the first (\w+) (?:monthly )?payments/i) || flat.match(/first (\w+) (?:monthly )?payments? (?:are|is) interest only/i) || flat.match(/the next (\w+) months?, Borrower pays the interest/i);
+  let io = m ? toNum(m[1]) : null;
+  if (!io && (m = flat.match(/On the First Payment Date and on the first day of each of the next (\w+) months/i))) io = toNum(m[1]) + 1;
+  if (io) hit('ioPayments', io, m[0]);
+  m = flat.match(/(\d+|\w+)[ -]year amortization/i) || flat.match(/in (\d+) equal monthly installments/i);
+  if (m) hit('amortMonths', /year/i.test(m[0]) ? toNum(m[1])*12 : toNum(m[1]), m[0]);
+  m = flat.match(/(\d+)(?:st|nd|rd|th) (?:monthly )?payment(?: date)?\b[^.]{0,40}(?:Maturity|balance)/i) || flat.match(/Maturity Date is the (\d+)(?:st|nd|rd|th)/i);
+  if (m) hit('totalPayments', +m[1], m[0]);
+  m = flat.match(/(?:Maturity Date|matures? on|due in full on|balloon[^.]{0,20}?on)\D{0,25}?((?:January|February|March|April|May|June|July|August|September|October|November|December)\.? \d{1,2},? \d{4}|\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+  if (m) hit('maturity', isoDate(m[1]), m[0]);
+  m = flat.match(/(?:Closing Date|dated as of|made as of|effective as of)\D{0,25}?((?:January|February|March|April|May|June|July|August|September|October|November|December)\.? \d{1,2},? \d{4}|\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+  if (m) hit('closingDate', isoDate(m[1]), m[0]);
+  if (out.ioPayments && out.amortMonths) out.scheduleType = 'line_io_amort';
+  else if (/interest only/i.test(flat) || /balloon/i.test(flat)) out.scheduleType = 'io_balloon';
+  else out.scheduleType = 'unknown';
+  out.found.scheduleType = out.scheduleType === 'line_io_amort' ? `interest only for ${out.ioPayments} payments, ${out.amortMonths}-month amortization` : out.scheduleType === 'io_balloon' ? 'interest only, principal at maturity' : 'not recognized';
+  // security, purpose, grace
+  m = flat.match(/(?:secured by|security interest in) ([^.]{10,220})\./i); if (m) hit('security', m[0].slice(0,240), m[0]);
+  m = flat.match(/guarant(?:eed by|y of|y from) ([A-Z][a-z]+ [A-Z][a-z]+)/); if (m) out.security = (out.security ? out.security + ' ' : '') + `Guaranty: ${m[1]}.`;
+  m = flat.match(/Use of proceeds\.?\s*(?:\d+\.\s*)?(.{10,400})/i) || flat.match(/((?:will )?use the loan (?:for|to) .{10,400})/i);
+  if (m){ const c = m[1], e = c.search(/[a-z0-9)]{2}\.\s/); hit('purpose', (e > 0 ? c.slice(0, e+3) : c.slice(0,240)).trim(), m[0]); }
+  m = flat.match(/does not make a payment within (\d+) days after it is due/i); if (m) hit('graceDays', +m[1], m[0]);
+  return out;
+}
+
+/* ---------- reading uploaded documents in the browser ---------- */
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); });
+async function loadPdfJs(){
+  if (window._pdfjs) return window._pdfjs;
+  const m = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');
+  m.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+  return (window._pdfjs = m);
+}
+async function ocrWorker(progress){ if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js'); progress('Starting text recognition for scanned pages. The first time takes about 20 seconds…'); return Tesseract.createWorker('eng', 1, window.TESS_OPTS || {}); }
+async function readDocument(file, progress){
+  let text = '', scanned = 0;
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)){
+    const pdfjs = await loadPdfJs(); const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const n = Math.min(pdf.numPages, 12); let w = null;
+    for (let i = 1; i <= n; i++){
+      progress(`Reading page ${i} of ${n}…`);
+      const page = await pdf.getPage(i), tc = await page.getTextContent();
+      let pt = tc.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('');
+      if (pt.replace(/\s/g,'').length < 80){
+        if (!w) w = await ocrWorker(progress);
+        const vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        progress(`Recognizing scanned page ${i} of ${n}…`); pt = (await w.recognize(c)).data.text; scanned++;
+      }
+      text += pt + '\n';
+    }
+    if (w) await w.terminate();
+  } else if (/^image\//.test(file.type)){
+    const w = await ocrWorker(progress); progress('Recognizing text in the photo…'); text = (await w.recognize(file)).data.text; scanned = 1; await w.terminate();
+  } else throw new Error('Please upload a PDF or a photo (JPG or PNG). Save Word files as PDF first.');
+  return { text, scanned };
+}
+let UP = null; // { file, text, parsed, busy, msg }
+async function startUpload(file){
+  if (!file) return;
+  UP = { file, busy:true, msg:'Opening ' + file.name + '…' }; render();
+  try {
+    const r = await readDocument(file, m => { UP.msg = m; const el = document.getElementById('upmsg'); if (el) el.textContent = m; });
+    UP.text = r.text; UP.scanned = r.scanned; UP.parsed = parseAgreement(r.text, DB.products); UP.busy = false;
+  } catch(e){ UP.busy = false; UP.error = e.message || String(e); console.error(e); }
+  render();
+}
+function vUpload(){
+  if (!canEdit()) return '<p>Your account can view but not add loans.</p>';
+  const head = `<div class="small"><a href="#/loans">Loans</a> /</div><h2>New loan from agreement</h2>`;
+  if (!UP) return head + `<div class="card"><p>Upload the signed loan agreement (PDF, including scanned PDFs, or a photo). The portal reads it in your browser, fills in the borrower and loan terms for you to check, and saves the document with the loan. Nothing is saved until you confirm.</p>
+    <label class="btn pri">Choose agreement<input type="file" accept=".pdf,image/*" style="display:none" onchange="startUpload(this.files[0])"></label></div>`;
+  if (UP.busy) return head + `<div class="card"><p><b>${esc(UP.file.name)}</b></p><p id="upmsg" class="muted">${esc(UP.msg)}</p></div>`;
+  if (UP.error) return head + `<div class="card"><div class="flag policy">${esc(UP.error)}</div><button class="btn" onclick="UP=null;render()">Try another file</button></div>`;
+  const p = UP.parsed, f = p.found || {};
+  const match = p.borrowerName ? DB.borrowers.find(b => b.name.toLowerCase().replace(/[^a-z0-9]/g,'') === p.borrowerName.toLowerCase().replace(/[^a-z0-9]/g,'')) : null;
+  const hint = k => f[k] ? `<span class="small" style="color:var(--ok)">Read: "${esc(f[k])}"</span>` : `<span class="small" style="color:var(--warn)">Not found. Please fill in.</span>`;
+  const L = (name, label, val, k, type='text') => `<label>${label}<input name="${name}" type="${type}" value="${esc(val ?? '')}">${hint(k||name)}</label>`;
+  const n = p.found ? Object.keys(f).length : 0;
+  return head + `<div class="card"><div class="row" style="justify-content:space-between"><div><b>${esc(UP.file.name)}</b> <span class="muted small">${UP.scanned ? UP.scanned + ' scanned page(s) recognized' : 'text PDF'} · ${n} fields found</span></div><button class="btn sm" onclick="UP=null;render()">Use a different file</button></div>
+    ${(() => { const dup = match && DB.loans.find(l => l.borrowerId === match.id && l.amount === p.amount); return dup ? `<div class="flag" style="margin-top:10px">This looks like the existing loan <a href="#/loans/${dup.id}">${esc(dup.ref)}</a> (${esc(match.name)}, ${$0(dup.amount)}). <button class="btn sm" onclick="attachUploadTo('${dup.id}')">Save the document to that loan instead</button></div>` : ''; })()}
+    <div class="banner" style="margin-top:10px">Check every field against the signed agreement before saving. Text recognition on scans can misread numbers.</div>
+    <form class="f" id="upf" onsubmit="return false">
+      <label>Borrower<select name="borrowerId"><option value="__new">New borrower: ${esc(p.borrowerName||'(enter below)')}</option>${DB.borrowers.map(b=>`<option value="${b.id}" ${match&&match.id===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>${match?'<span class="small" style="color:var(--ok)">Matches an existing borrower</span>':''}</label>
+      ${L('borrowerName','New borrower name',p.borrowerName)}
+      ${L('borrowerAddress','Borrower address',p.borrowerAddress)}
+      <label>Borrower type<select name="borrowerType"><option ${p.borrowerType!=='Nonprofit'?'selected':''}>Business</option><option ${p.borrowerType==='Nonprofit'?'selected':''}>Nonprofit</option></select></label>
+      ${L('contact','Contact / signer',p.signer,'signer')}
+      <label>Lender of record<select name="lender"><option ${p.lender!=='AHE'?'selected':''}>AEV</option><option ${p.lender==='AHE'?'selected':''}>AHE</option></select>${hint('lender')}</label>
+      <label>Product<select name="productId"><option value="">None</option>${DB.products.map(x=>`<option value="${x.id}" ${p.productId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>${hint('productId')}</label>
+      ${L('amount', p.isLine?'Commitment ($)':'Principal ($)', p.amount!=null?(p.amount/100).toFixed(2):'')}
+      ${L('firstAdvance','First advance at closing ($)', p.firstAdvance!=null?(p.firstAdvance/100).toFixed(2):(p.amount!=null&&!p.isLine?(p.amount/100).toFixed(2):''))}
+      ${L('rate','Rate (%)',p.rate)}
+      ${L('fee','Fee ($)',p.fee!=null?(p.fee/100).toFixed(2):'')}
+      <label>Repayment<select name="stype"><option value="io_balloon" ${p.scheduleType==='io_balloon'?'selected':''}>Interest only, principal at maturity</option><option value="line_io_amort" ${p.scheduleType==='line_io_amort'?'selected':''}>Interest only, then amortizing, balloon</option><option value="unknown" ${p.scheduleType==='unknown'?'selected':''}>Not sure yet</option></select>${hint('scheduleType')}</label>
+      ${L('ioPayments','Interest-only payments',p.ioPayments)}
+      ${L('amortMonths','Amortization (months)',p.amortMonths)}
+      ${L('totalPayments','Total payments',p.totalPayments)}
+      ${L('closingDate','Closing date (leave blank if not closed)',p.closingDate,'closingDate','date')}
+      ${L('maturity','Maturity date',p.maturity,'maturity','date')}
+      <label style="grid-column:1/-1">Security<textarea name="security">${esc(p.security||'')}</textarea>${hint('security')}</label>
+      <label style="grid-column:1/-1">Purpose<textarea name="purpose">${esc(p.purpose||'')}</textarea>${hint('purpose')}</label>
+    </form>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="document.getElementById('rawtext').toggleAttribute('hidden')">Show text read from the document</button><button class="btn pri" id="upsave" onclick="saveUpload()">Create loan and save document</button></div>
+    <pre id="rawtext" hidden style="white-space:pre-wrap;max-height:400px;overflow:auto;background:#f6f7f9;padding:10px;font-size:12px">${esc(UP.text)}</pre></div>`;
+}
+async function storeFile(file, loanId, borrowerId, kind, extracted, text){
+  const id = uid('D'), safe = file.name.replace(/[^\w.\- ]+/g,'_');
+  const doc = { id, loanId, borrowerId, name:file.name, path:`${loanId||'unfiled'}/${id}-${safe}`, kind, size:file.size, extracted: extracted||null, textExcerpt: text ? text.slice(0, 20000) : null, uploadedAt: new Date().toISOString() };
+  if (CLOUD){ const { error } = await sb.storage.from('loan-docs').upload(doc.path, file, { contentType: file.type || 'application/octet-stream', upsert:false }); if (error) throw error; }
+  DB.documents.push(doc); return doc;
+}
+async function saveUpload(){
+  const fd = Object.fromEntries(new FormData(document.getElementById('upf'))), btn = document.getElementById('upsave');
+  const amount = toC(fd.amount); if (!amount){ alert('Enter the principal or commitment.'); return; }
+  if (fd.borrowerId === '__new' && !fd.borrowerName.trim()){ alert('Enter the borrower name.'); return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    let bid = fd.borrowerId;
+    if (bid === '__new'){ bid = uid('B'); DB.borrowers.push({ id:bid, name:fd.borrowerName.trim(), type:fd.borrowerType, contact:fd.contact, email:'', phone:'', address:fd.borrowerAddress, notes:`Added from uploaded agreement ${UP.file.name}.` }); }
+    const lid = uid('L'), lender = fd.lender, n = DB.loans.filter(l => l.origLender === lender).length + 1, yr = (fd.closingDate || TODAY).slice(0,4);
+    const fa = toC(fd.firstAdvance) || null, closed = !!fd.closingDate;
+    const sched = fd.stype === 'line_io_amort' ? { type:'line_io_amort', ioPayments:+fd.ioPayments||6, amortMonths:+fd.amortMonths||240, totalPayments:+fd.totalPayments||84 } : fd.stype === 'io_balloon' ? { type:'io_balloon', combineStub:true } : { type:'unknown' };
+    const loan = { id:lid, ref:`${lender}-${yr}-${String(n).padStart(3,'0')}`, borrowerId:bid, productId:fd.productId, lender, origLender:lender, assignment: lender==='AEV'?'originated':'retained',
+      status: closed ? 'active' : 'closing', amount, firstAdvance: sched.type==='line_io_amort' ? fa : null, rate: fd.rate===''?null:parseFloat(fd.rate), fee: fd.fee===''?null:toC(fd.fee),
+      closingDate: fd.closingDate, interestStart: fd.closingDate, maturity: fd.maturity, schedule: sched, security: fd.security, purpose: fd.purpose,
+      advances: closed ? [{ date:fd.closingDate, amount: fa || amount, note:'First advance at closing (from uploaded agreement)' }] : [],
+      flags: [{ kind:'confirm', text:`Created from the uploaded agreement "${UP.file.name}" on ${fmtD(TODAY)}. Check every term against the signed document, then resolve this item.` }],
+      checklist: [ {text:'Development services session documented at or before closing',done:false},{text:'Spousal guaranty considered',done:false},{text:'Loan documents signed by borrower',done:true},{text:'Lender signs',done:closed},{text:'Funds disbursed',done:closed},{text:'UCC / collateral filings',done:false},{text:'Payment instructions sent to borrower',done:false} ] };
+    if (closed && sched.type === 'line_io_amort'){ const rows = schedLine(loan); if (rows.length) loan.maturity = rows[rows.length-1].due; }
+    for (const x of policy(loan)) loan.flags.push({ kind:'policy', text: x + ' Board exception or product amendment needed.' });
+    DB.loans.push(loan);
+    const ex = { ...UP.parsed }; delete ex.found;
+    await storeFile(UP.file, lid, bid, 'agreement', ex, UP.text);
+    save(); await saving; UP = null; location.hash = '#/loans/' + lid;
+  } catch(e){ console.error(e); alert('Could not save: ' + (e.message||e)); btn.disabled = false; btn.textContent = 'Create loan and save document'; }
+}
+async function attachUploadTo(loanId){
+  try { const l = byId(DB.loans, loanId), ex = { ...UP.parsed }; delete ex.found; await storeFile(UP.file, loanId, l.borrowerId, 'agreement', ex, UP.text); save(); await saving; UP = null; location.hash = '#/loans/' + loanId + '/documents'; }
+  catch(e){ alert('Could not save: ' + (e.message||e)); }
+}
+async function attachDoc(loanId, file){
+  if (!file || !canEdit()) return;
+  const kind = prompt('What is this document? (agreement, note, security, guaranty, statement, other)', 'other') || 'other';
+  try { const l = byId(DB.loans, loanId); await storeFile(file, loanId, l.borrowerId, kind.toLowerCase(), null, null); save(); render(); }
+  catch(e){ alert('Upload failed: ' + (e.message||e)); }
+}
+async function openDoc(id){
+  const d = byId(DB.documents, id); const { data, error } = await sb.storage.from('loan-docs').createSignedUrl(d.path, 120);
+  if (error){ alert(error.message); return; } window.open(data.signedUrl, '_blank', 'noopener');
+}
+function showExtract(id){
+  const d = byId(DB.documents, id), x = d.extracted || {};
+  dlg.innerHTML = `<h3>Read from ${esc(d.name)}</h3><table>${Object.entries(x).filter(([k,v])=>v!==null&&v!==''&&typeof v!=='object').map(([k,v])=>`<tr><td class="muted">${esc(k)}</td><td>${esc(['amount','firstAdvance','fee'].includes(k)?$(v):v)}</td></tr>`).join('')}</table><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" onclick="dlg.close()">Close</button></div>`;
+  dlg.showModal();
 }
 
 /* ---------- dialogs + actions ---------- */
