@@ -99,6 +99,7 @@ const camel = k => k.replace(/_([a-z])/g, (_,c) => c.toUpperCase());
 const rowOut = o => { const r = {}; for (const [k,v] of Object.entries(o)) if (v !== undefined) r[snake(k)] = v === '' ? null : v; return r; };
 const rowIn = r => { const o = {}; for (const [k,v] of Object.entries(r)) if (!SKIP.has(k)) o[camel(k)] = v; return o; };
 let sb = null, ME = null, SNAP = {}, LOADED_AT = 0, saving = Promise.resolve();
+let NEED_PW = /type=(invite|recovery)/.test(location.hash);
 let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], productNotes:'' } : load();
 function load(){ try { const s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){} return seed(); }
 function save(){
@@ -139,8 +140,10 @@ async function cloudStart(){
 async function afterSignIn(user){
   const { data: staff } = await sb.from('staff').select('*').eq('user_id', user.id).maybeSingle();
   ME = { user, staff };
+  if (/access_token=/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/');
   if (staff){ setStatus('Loading…'); await cloudLoad(); setStatus('Up to date'); }
   render();
+  if (NEED_PW) setPassword(true);
 }
 async function signIn(form){
   const email = form.email.value.trim(), pw = form.password.value, msg = document.getElementById('loginmsg');
@@ -155,6 +158,15 @@ function vLogin(){
     <label>Email<input name="email" type="email" required autocomplete="username"></label>
     <label>Password <span class="small">(leave blank to get an email link instead)</span><input name="password" type="password" autocomplete="current-password"></label>
     <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted"></div></form></div>`;
+}
+function setPassword(first){
+  dlg.innerHTML = `<h3>${first?'Welcome. Choose a password':'Change password'}</h3><form class="f" id="pwf" style="grid-template-columns:1fr"><label>New password (at least 10 characters)<input name="pw" type="password" autocomplete="new-password" minlength="10" required></label><label>Repeat it<input name="pw2" type="password" autocomplete="new-password" required></label><div id="pwmsg" class="small muted"></div></form><div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="dlg.close()">${first?'Later':'Cancel'}</button><button class="btn pri" id="pwok">Save password</button></div>`;
+  dlg.showModal();
+  document.getElementById('pwok').onclick = async () => { const f = document.getElementById('pwf'), m = document.getElementById('pwmsg');
+    if (f.pw.value.length < 10) { m.textContent = 'Use at least 10 characters.'; return; }
+    if (f.pw.value !== f.pw2.value) { m.textContent = 'The two passwords do not match.'; return; }
+    const { error } = await sb.auth.updateUser({ password: f.pw.value }); if (error) { m.textContent = error.message; return; }
+    NEED_PW = false; dlg.close(); };
 }
 const canEdit = () => !CLOUD || (ME && ME.staff && ME.staff.role !== 'viewer');
 const byId = (arr,id) => arr.find(x => x.id === id);
@@ -285,7 +297,7 @@ const ROUTES = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments']
 function nav(){
   const h = location.hash || '#/';
   document.getElementById('nav').innerHTML = ROUTES.map(([r,t]) => `<a href="${r}" class="${(r==='#/'?h==='#/'||h==='':h.startsWith(r))?'on':''}">${t}</a>`).join('');
-  document.getElementById('asof').innerHTML = 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
+  document.getElementById('asof').innerHTML = 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
 }
 function render(){
   TODAY = todayISO(); nav();
