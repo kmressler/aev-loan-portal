@@ -89,6 +89,7 @@ header{background:#1F5A36}header h1{display:flex;align-items:center;gap:10px;pad
 </header>
 <main id="app"></main>
 <dialog id="dlg"></dialog>
+<script src="community-map.js" defer></script>
 
 <script>
 "use strict";
@@ -383,7 +384,7 @@ function loanHealth(l, g){
 }
 
 /* ---------- router ---------- */
-const ROUTES_STAFF = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/portfolio','Portfolio'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
+const ROUTES_STAFF = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/portfolio','Portfolio'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
 const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/portfolio','Portfolio'],['#/quickbooks','QuickBooks']];
 const routes = () => isAcct() ? ROUTES_ACCT : isAdmin() ? ROUTES_STAFF.concat([['#/users','Users']]) : ROUTES_STAFF;
 function nav(){
@@ -414,6 +415,7 @@ function render(){
       v==='recon' ? vRecon(h[1]) :
       v==='quickbooks' ? vQuickBooks() :
       v==='portfolio' ? vPortfolio() :
+      v==='map' && !isAcct() ? (window.vMap ? vMap() : '<p class="muted">Loading map…</p>') :
       v==='users' ? vUsers() :
       v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
       v==='borrowers' ? (h[1] ? (setTimeout(()=>loadPortalAccess(h[1])), vBorrower(h[1])) : vBorrowers()) :
