@@ -423,15 +423,17 @@ function impactDlg(title, fields, onSave, wide){
 }
 
 /* ---------- impact profile (borrower) ---------- */
-function profileFields(p){
-  p = p || {};
+const gS = (...a) => S(...a), gF = (...a) => F(...a);   // the main script's field helpers, for use where profileFields shadows them
+function profileFields(p, pre, skip){
+  p = p || {}; pre = pre || ''; skip = skip || [];
+  const S = (n,...a) => skip.includes(n) ? '' : gS(pre+n,...a), F = (n,...a) => skip.includes(n) ? '' : gF(pre+n,...a);
   return `${S('borrowerType','Borrower type',[['','—'],['business','Business'],['nonprofit','Nonprofit'],['individual','Individual']],p.borrowerType||'')}
     ${S('entity','Entity structure',[['','—'],['sole','Sole proprietor'],['llc','LLC'],['scorp','S corporation'],['ccorp','C corporation'],['partnership','Partnership'],['nonprofit','Nonprofit corporation'],['coop','Cooperative']],p.entity||'')}
     ${S('stage','Stage at closing',[['','—'],['startup','Start-up (under 2 years)'],['existing','Existing (2 years or more)']],p.stage||'')}
     ${F('naics','NAICS code (6 digits)',p.naics||'','text','inputmode="numeric" placeholder="e.g. 451211"')}
-    <label style="grid-column:1/-1">AEV focus areas (hold Ctrl or Cmd for more than one)<select name="focus" multiple size="4">${FOCUS.map(f=>`<option ${ (p.focus||[]).includes(f)?'selected':''}>${esc(f)}</option>`).join('')}</select></label>
+    <label style="grid-column:1/-1">AEV focus areas (hold Ctrl or Cmd for more than one)<select name="${pre}focus" multiple size="4">${FOCUS.map(f=>`<option ${ (p.focus||[]).includes(f)?'selected':''}>${esc(f)}</option>`).join('')}</select></label>
     ${F('address','Business address',p.address||'')}
-    <label>Municipality<input name="municipality" list="imp-munis" value="${esc(p.municipality||'')}"><datalist id="imp-munis">${IMP().municipalities.map(m=>`<option value="${esc(m)}">`).join('')}</datalist></label>
+    <label>Municipality<input name="${pre}municipality" list="imp-munis" value="${esc(p.municipality||'')}"><datalist id="imp-munis">${IMP().municipalities.map(m=>`<option value="${esc(m)}">`).join('')}</datalist></label>
     ${F('tract','Census tract (11-digit FIPS)',p.tract||'','text','inputmode="numeric" placeholder="42029300100"')}
     ${S('investmentArea','Tract is a CDFI investment area',YN,p.investmentArea||'')}
     ${S('lowIncomeOwned','Low-income owned or controlled',YN,p.lowIncomeOwned||'')}
@@ -445,8 +447,8 @@ function profileFields(p){
     ${S('ownerHispanic','Hispanic or Latino (self reported)',[['','Not collected'],['decline','Prefers not to say'],['yes','Yes'],['no','No']],p.ownerHispanic||'')}
     ${S('ownerGender','Gender (self reported)',[['','Not collected'],['decline','Prefers not to say'],['woman','Woman'],['man','Man'],['nonbinary','Nonbinary or another gender']],p.ownerGender||'')}`;
 }
-const readProfile = fd => { const keys = ['borrowerType','entity','stage','naics','focus','address','municipality','tract','investmentArea','lowIncomeOwned','minorityOwned','womenOwned','veteranOwned','otp','otpChecked','ownerRace','ownerHispanic','ownerGender'];
-  const p = {}; keys.forEach(k => { if (fd[k] !== undefined) p[k] = Array.isArray(fd[k]) ? fd[k] : String(fd[k]).trim(); }); if (!Array.isArray(p.focus)) p.focus = p.focus ? [p.focus] : []; return p; };
+const readProfile = (fd, pre) => { pre = pre || ''; const keys = ['borrowerType','entity','stage','naics','focus','address','municipality','tract','investmentArea','lowIncomeOwned','minorityOwned','womenOwned','veteranOwned','otp','otpChecked','ownerRace','ownerHispanic','ownerGender'];
+  const p = {}; keys.forEach(k => { const v = fd[pre+k]; if (v !== undefined) p[k] = Array.isArray(v) ? v : String(v).trim(); }); if (!Array.isArray(p.focus)) p.focus = p.focus ? [p.focus] : []; return p; };
 function editImpactProfile(bid){
   const row = profileRow(bid);
   impactDlg(`Impact profile · ${borrower(bid).name}`, profileFields(row?.data), fd => {
@@ -569,17 +571,22 @@ function impactCSV(){
 /* ---------- hooks for the business development intake and lender reports ---------- */
 // Intake form (prospects): returns the profile fields plus a baseline jobs line and credit consent.
 function impactIntakeFields(obj){
-  impactCSS(); const i = (obj && (obj.intake?.impact || obj.impact)) || {}; let k = 0;
-  return `<div style="grid-column:1/-1;margin-top:8px"><b>Impact</b> <span class="small muted">Used for CDFI target market and impact reporting.</span></div>` + profileFields(i.profile || {}) +
-    `<div style="grid-column:1/-1"><b class="small">Jobs today</b></div><div class="jobrow jobhead"><span>Category</span><span>Hourly wage</span><span>Wage tier</span><span>Hours</span><span>Count</span><span></span><span></span><span></span></div>
+  impactCSS(); const i = (obj && (obj.profile || obj.jobs ? obj : (obj.intake?.impact || obj.impact))) || {}; let k = 0;
+  return `<div class="small muted" style="grid-column:1/-1">Used for the CDFI target market test and impact reporting. Address, legal structure, stage and revenue come from the fields above.</div>` + profileFields(i.profile || {}, 'imp_', ['address','entity','stage']) +
+    `<div style="grid-column:1/-1"><b class="small">Jobs today, with wages</b></div><div class="jobrow jobhead"><span>Category</span><span>Hourly wage</span><span>Wage tier</span><span>Hours</span><span>Count</span><span></span><span></span><span></span></div>
     <div id="jobs" style="grid-column:1/-1;display:grid;gap:6px">${((i.jobs&&i.jobs.length)?i.jobs:[{owner:true,ft:'ft',count:1}]).map(j=>jobRow(j,k++)).join('')}</div>
     <div style="grid-column:1/-1"><button type="button" class="btn sm" onclick="document.getElementById('jobs').insertAdjacentHTML('beforeend', jobRow({ft:'ft'}, Date.now()))">Add job line</button></div>` +
-    F('imp_revenue','Annual revenue ($)',i.revenue??'','number','min="0"') + F('imp_creditConsent','Credit consent signed on',i.creditConsent||'','date');
+    F('imp_creditConsent','Credit consent signed on',i.creditConsent||'','date');
 }
 function readImpactIntake(form){
   const fd = Object.fromEntries(new FormData(form)); form.querySelectorAll('select[multiple]').forEach(s => fd[s.name] = [...s.selectedOptions].map(o=>o.value));
   const jobs = Object.keys(fd).filter(x=>x.startsWith('jn_')).map(x=>x.slice(3)).map(k => ({ category:fd['jc_'+k]||'', wage:fd['jw_'+k]===''?null:+fd['jw_'+k], tier:fd['jt_'+k]?+fd['jt_'+k]:null, ft:fd['jf_'+k], count:+fd['jn_'+k]||0, benefits:!!fd['jb_'+k], owner:!!fd['jo_'+k] })).filter(j=>j.count>0);
-  return { profile: readProfile(fd), jobs, revenue: num(fd.imp_revenue), creditConsent: fd.imp_creditConsent || null, recorded: TODAY };
+  const profile = readProfile(fd, 'imp_');
+  if (fd.address) profile.address = String(fd.address).trim();
+  const st = String(fd.bizStage||''); if (st) profile.stage = /^(idea|start)/i.test(st) ? 'startup' : 'existing';
+  const ENT = { 'Sole proprietor':'sole', 'LLC':'llc', 'S corporation':'scorp', 'C corporation':'ccorp', 'Partnership':'partnership', 'Nonprofit':'nonprofit', 'Cooperative':'coop' };
+  if (ENT[fd.structure]) { profile.entity = ENT[fd.structure]; if (!profile.borrowerType) profile.borrowerType = fd.structure==='Nonprofit' ? 'nonprofit' : 'business'; }
+  return { profile, jobs, revenue: num(fd.imp_revenue ?? fd.revenue), creditConsent: fd.imp_creditConsent || null, recorded: TODAY };
 }
 // On conversion of a prospect to a borrower and loan: profile to impact_profiles, intake jobs to an intake check-in.
 function impactFromIntake(borrowerId, loanId, imp){
@@ -589,7 +596,11 @@ function impactFromIntake(borrowerId, loanId, imp){
     ICHK().push({ id:uid('IC'), loanId, borrowerId, kind:'intake', date: imp.recorded || TODAY, data:{ jobs:imp.jobs, ...(imp.revenue!=null?{revenue:imp.revenue}:{}) } });
 }
 // Lender reports: totals only, no names, no credit; groups smaller than 3 loans are suppressed.
+// opts: either aggregate filters ({from,to,lender,...}) or the reports' shape ({entity:'AEV'|'AHE'|'all', asOf, audience}),
+// which means every loan closed through asOf, status as of asOf.
 function impactSnapshot(opts){
+  opts = opts || {};
+  if (opts.entity || opts.asOf) opts = { from:'2000-01-01', to:opts.asOf || TODAY, lender:['AEV','AHE'].includes(opts.entity) ? opts.entity : 'all', scope:'closed', at:'end' };
   const A = impactAggregate(opts), sup = r => r.n < 3 ? { label:r.label, suppressed:true } : { label:r.label, n:r.n, dollars:r.dollars, jobs:r.jobs };
   return { from:A.opts.from, to:A.opts.to, lender:A.opts.lender, n:A.n, dollars:A.dollars, target:A.target,
     criteria: A.criteria.map(c => ({ name:c.name, official:c.official, n:c.n, dollars:c.dollars, pctN:c.pctN, pctD:c.pctD })),
