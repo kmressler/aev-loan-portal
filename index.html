@@ -96,6 +96,7 @@ header nav a{padding:14px 7px;font-size:13px}
 </header>
 <main id="app"></main>
 <dialog id="dlg"></dialog>
+<script src="community-map.js" defer></script>
 <script src="impact.js"></script>
 <script>
 "use strict";
@@ -412,13 +413,13 @@ function loanHealth(l, g){
 }
 
 /* ---------- router ---------- */
-const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/settings','Settings']];   // Impact is a tab under Management
+const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/settings','Settings']];   // Impact is a tab under Management
 const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/quickbooks','QuickBooks']];
 const ROUTES_COLL = [['#/collections','Collections queue'],['#/reports/aging','Aging'],['#/reports/delinquency','Delinquency'],['#/loans','Loans'],['#/borrowers','Borrowers']];
-const ROUTES_BDO = [['#/pipeline','Pipeline'],['#/pipeline/new','New intake'],['#/borrowers','Clients'],['#/products','Products'],['#/impact','Impact']];
+const ROUTES_BDO = [['#/pipeline','Pipeline'],['#/pipeline/new','New intake'],['#/borrowers','Clients'],['#/products','Products'],['#/map','Community map'],['#/impact','Impact']];
 const routes = () => isAcct() ? ROUTES_ACCT : hasRole('collections') ? ROUTES_COLL : hasRole('bdo') ? ROUTES_BDO : isAdmin() ? ROUTES_STAFF.concat([['#/users','Users']]) : ROUTES_STAFF;
 // Pages each limited role may open (the database limits the data too)
-const ALLOWED = { collections:['','collections','reports','loans','borrowers'], bdo:['','pipeline','borrowers','products','impact','loans'] };
+const ALLOWED = { collections:['','collections','reports','loans','borrowers'], bdo:['','pipeline','borrowers','products','impact','loans','map'] };
 function nav(){
   const h = location.hash || '#/';
   const bm = borrowerMode();
@@ -458,6 +459,7 @@ function render(){
       v==='recon' ? vRecon(h[1]) :
       v==='quickbooks' ? vQuickBooks() :
       v==='portfolio' ? (setTimeout(loadLenderLogins), vPortfolio() + lenderAdminCard()) :
+      v==='map' && !isAcct() ? (window.vMap ? vMap() : '<p class="muted">Loading map…</p>') :
       v==='users' ? vUsers() :
       v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
       v==='borrowers' ? (h[1] ? (setTimeout(()=>loadPortalAccess(h[1])), vBorrower(h[1])) : vBorrowers()) :
