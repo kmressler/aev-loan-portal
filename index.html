@@ -364,7 +364,7 @@ function loanHealth(l, g){
 /* ---------- router ---------- */
 const ROUTES_STAFF = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/portfolio','Portfolio'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/products','Products'],['#/settings','Settings']];
 const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/portfolio','Portfolio'],['#/quickbooks','QuickBooks']];
-const routes = () => isAcct() ? ROUTES_ACCT : ROUTES_STAFF;
+const routes = () => isAcct() ? ROUTES_ACCT : isAdmin() ? ROUTES_STAFF.concat([['#/users','Users']]) : ROUTES_STAFF;
 function nav(){
   const h = location.hash || '#/';
   const bm = borrowerMode();
@@ -392,6 +392,7 @@ function render(){
       v==='recon' ? vRecon(h[1]) :
       v==='quickbooks' ? vQuickBooks() :
       v==='portfolio' ? vPortfolio() :
+      v==='users' ? vUsers() :
       v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
       v==='borrowers' ? (h[1] ? (setTimeout(()=>loadPortalAccess(h[1])), vBorrower(h[1])) : vBorrowers()) :
       v==='products' ? vProducts() :
@@ -926,6 +927,56 @@ function editReservePolicy(){ const P = PORT();
   openDlg('Reserve policy (placeholders until the board adopts one)', F('tAEV','AEV target, % of outstanding',P.target.AEV,'number','step="0.5"') + F('tAHE','AHE target, % of outstanding',P.target.AHE,'number','step="0.5"') +
     Object.keys(RISK).map(k => F('r_'+k, RISK[k][0]+' reserve rate (%)', P.riskPct[k], 'number','step="0.5"')).join(''),
     fd => { DB.portfolio = { target:{ AEV:+fd.tAEV, AHE:+fd.tAHE }, riskPct:Object.fromEntries(Object.keys(RISK).map(k=>[k,+fd['r_'+k]])) }; }); }
+
+/* ---------- users and access (admins) ---------- */
+const ROLEINFO = { admin:['Administrator','Everything, including adding and removing users'], editor:['Editor','Loans, borrowers, payments and statements; no user management'],
+  accountant:['Accountant (CAS)','Reconciliation and QuickBooks; records payments only'], viewer:['View only','Can look at everything, change nothing'] };
+const isAdmin = () => !CLOUD || !!(ME && ME.staff && ME.staff.role === 'admin');
+let USERS = null;
+async function loadUsers(){
+  if (!CLOUD){ USERS = { staff:[{ email:'you (local copy)', role:'admin', fullName:'' }], invites:[], borrowers:0 }; render(); return; }
+  const [s, i, b] = await Promise.all([sb.from('staff').select('*'), sb.from('staff_invites').select('*'), sb.from('borrower_users').select('email,borrower_id')]);
+  if (s.error || i.error){ USERS = { error:(s.error||i.error).message }; render(); return; }
+  USERS = { staff:s.data.map(rowIn), invites:i.data.map(rowIn), borrowers:(b.data||[]) }; render();
+}
+function vUsers(){
+  if (!isAdmin()) return '<p>Only administrators can manage users.</p>';
+  if (!USERS){ setTimeout(loadUsers); return '<h2>Users and access</h2><p class="muted">Loading…</p>'; }
+  if (USERS.error) return `<h2>Users and access</h2><div class="flag policy">${esc(USERS.error)}</div>`;
+  const rows = USERS.staff.map(s => ({ ...s, active:true })).concat(USERS.invites.filter(i => !USERS.staff.some(s => s.email.toLowerCase()===i.email.toLowerCase())).map(i => ({ ...i, active:false })))
+    .sort((a,b) => a.email.localeCompare(b.email));
+  const meE = (ME && ME.user.email || '').toLowerCase();
+  return `<h2>Users and access</h2>
+  <div class="card"><h3>Staff and partners</h3><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr>
+    ${rows.map(u => { const self = u.email.toLowerCase()===meE; return `<tr><td>${esc(u.fullName||'')}</td><td>${esc(u.email)}${self?' <span class="pill p-info">you</span>':''}</td>
+      <td><select ${self?'disabled title="You cannot change your own role"':''} onchange="setUserRole('${esc(u.email)}',this.value)">${Object.entries(ROLEINFO).map(([k,v])=>`<option value="${k}" ${k===u.role?'selected':''}>${v[0]}</option>`).join('')}</select></td>
+      <td>${u.active?pill('Active','p-ok'):pill('Invited, not signed in yet','p-warn')}</td>
+      <td style="white-space:nowrap">${!self?`<button class="btn sm" onclick="inviteStaff('${esc(u.email)}','${u.role}','${esc(u.fullName||'')}')">${u.active?'Send sign-in link':'Resend invite'}</button> <button class="btn sm" onclick="removeUser('${esc(u.email)}')">Remove</button>`:''}</td></tr>`; }).join('')}</table>
+    <p class="small muted">${Object.values(ROLEINFO).map(v=>`<b>${v[0]}:</b> ${v[1]}.`).join(' ')}</p></div>
+  <div class="card"><h3>Add a person</h3><form class="f" onsubmit="addStaff(this);return false">
+    <label>Full name<input name="fullName" required></label><label>Email<input name="email" type="email" required></label>
+    <label>Role<select name="role">${Object.entries(ROLEINFO).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v[0]}</option>`).join('')}</select></label>
+    <div style="align-self:end"><button class="btn pri">Save and email invitation</button></div></form>
+    <p class="small muted">The invitation comes from the AEV address with a one-time link to set a password. Borrower logins are managed on each borrower's page (${USERS.borrowers.length} so far).</p><div id="usermsg" class="small"></div></div>`;
+}
+async function inviteStaff(email, role, fullName){
+  const m = document.getElementById('usermsg'); if (m) m.textContent = 'Sending…';
+  const { data, error } = await sb.functions.invoke('invite-staff', { body:{ email, role, fullName } });
+  let msg = data?.message; if (error){ try { msg = (await error.context.json()).error; } catch(e){ msg = error.message; } }
+  await loadUsers(); const m2 = document.getElementById('usermsg'); if (m2) m2.textContent = msg || 'Done.'; else alert(msg);
+}
+function addStaff(f){ inviteStaff(f.email.value.trim().toLowerCase(), f.role.value, f.fullName.value.trim()); }
+async function setUserRole(email, role){
+  const admins = USERS.staff.filter(s => s.role==='admin');
+  if (role !== 'admin' && admins.length === 1 && admins[0].email.toLowerCase()===email.toLowerCase()){ alert('Keep at least one administrator.'); render(); return; }
+  const a = await sb.from('staff').update({ role }).ilike('email', email), b = await sb.from('staff_invites').update({ role }).ilike('email', email);
+  if (a.error || b.error) alert((a.error||b.error).message); await loadUsers();
+}
+async function removeUser(email){
+  if (!confirm(`Remove portal access for ${email}? They will no longer be able to sign in to the staff portal.`)) return;
+  const a = await sb.from('staff').delete().ilike('email', email), b = await sb.from('staff_invites').delete().ilike('email', email);
+  if (a.error || b.error) alert((a.error||b.error).message); await loadUsers();
+}
 
 /* ---------- invoices: one per note per installment, from the lender of record ---------- */
 const INV = () => Object.assign({ leadDays:10, cc:'', signature:'Alliance for Economic Vitality loan servicing' }, DB.invoicing||{});
