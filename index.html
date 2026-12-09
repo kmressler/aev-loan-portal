@@ -46,6 +46,25 @@ dialog::backdrop{background:rgba(20,30,40,.4)}
 .inv{max-width:760px;margin:0 auto;background:#fff;padding:36px;border:1px solid var(--line)}
 .inv h1{font-size:22px;margin:0;color:var(--deep)}.inv{border-top:6px solid var(--brand)}
 .banner{background:var(--goldbg);border:1px solid #e6c766;color:#6b4d00;padding:8px 12px;border-radius:8px;margin-bottom:14px;font-size:13px}
+.auth header{display:none}.auth main{max-width:none;padding:0}
+.login{display:grid;grid-template-columns:1.1fr 1fr;min-height:100vh}
+.login .side{background:linear-gradient(160deg,#1f3d17 0%,#2f5a1a 55%,#3a7426 100%);color:#fff;padding:56px 56px 40px;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.login .side:after{content:"";position:absolute;right:-120px;bottom:-120px;width:380px;height:380px;border-radius:50%;border:48px solid rgba(201,151,28,.18)}
+.login .mark{display:flex;align-items:center;gap:14px}
+.login .mark .badge{width:54px;height:54px;border-radius:12px;background:var(--gold);color:#1f3d17;font-weight:800;font-size:20px;letter-spacing:.02em;display:flex;align-items:center;justify-content:center}
+.login .mark .nm{font-size:18px;font-weight:650;line-height:1.2}.login .mark .nm span{display:block;color:#e9cf7f;font-weight:500;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+.login h2{font-size:34px;line-height:1.15;margin:64px 0 14px;max-width:460px;font-weight:700}
+.login h2 em{font-style:normal;color:#e9cf7f}
+.login .lede{color:#d6e8c8;font-size:15px;max-width:440px}
+.login ul{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:12px;max-width:440px}
+.login li{display:flex;gap:12px;align-items:flex-start;color:#eef6e7}.login li b{color:#fff}
+.login li i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--brand);margin-top:6px;box-shadow:0 0 0 4px rgba(133,197,81,.25)}
+.login .foot{margin-top:auto;padding-top:40px;font-size:12px;color:#a9c79a}
+.login .formside{display:flex;align-items:center;justify-content:center;padding:40px 24px;background:var(--bg)}
+.login .formcard{width:100%;max-width:400px;background:#fff;border:1px solid var(--line);border-top:4px solid var(--gold);border-radius:12px;padding:28px}
+.login .formcard h3{font-size:20px;margin-bottom:4px}
+.login .formcard .btn.pri{padding:9px 12px;font-weight:600}
+@media (max-width:820px){.login{grid-template-columns:1fr}.login .side{padding:32px 24px}.login h2{font-size:26px;margin-top:32px}}
 @media print{header,.noprint{display:none!important}main{padding:0}.inv{border:none}body{background:#fff}}
 </style>
 </head>
@@ -158,12 +177,26 @@ async function signIn(form){
   else { const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } }); msg.textContent = error ? error.message : 'Check your email for a sign-in link.'; }
   return false;
 }
+// Placeholder brand mark: swap LOGO_HTML for the chosen logo (an <img> or inline SVG) when it is ready.
+const LOGO_HTML = '<div class="badge">AEV</div>';
+function loginShell(inner){
+  return `<div class="login"><section class="side">
+    <div class="mark">${LOGO_HTML}<div class="nm">Alliance for Economic Vitality<span>Loan portal</span></div></div>
+    <h2>Capital that stays in <em>Coatesville</em>.</h2>
+    <p class="lede">A community loan fund for the small businesses, builders and neighbors who are growing the city from the inside.</p>
+    <ul><li><i></i><div><b>Business microloans</b> for owners the banks pass over</div></li>
+    <li><i></i><div><b>Community development loans</b> for housing and commercial projects</div></li>
+    <li><i></i><div><b>Bridge loans</b> that keep good projects moving</div></li>
+    <li><i></i><div><b>Coaching with every loan</b>, through development services</div></li></ul>
+    <div class="foot">An initiative of the Alliance for Health Equity · Working toward CDFI certification</div></section>
+    <section class="formside"><div class="formcard">${inner}</div></section></div>`;
+}
 function vLogin(){
-  if (ME && !ME.staff) return `<div class="card" style="max-width:440px;margin:40px auto"><h3>Waiting for approval</h3><p>You're signed in as ${esc(ME.user.email)}, but this account hasn't been given access to the portal yet. Ask an administrator to add you.</p><button class="btn" onclick="sb.auth.signOut()">Sign out</button></div>`;
-  return `<div class="card" style="max-width:440px;margin:40px auto"><h3>Sign in</h3><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
+  if (ME && !ME.staff) return loginShell(`<h3>Waiting for approval</h3><p class="muted">You're signed in as ${esc(ME.user.email)}, but this account hasn't been given access to the portal yet. Ask an administrator to add you.</p><button class="btn" onclick="sb.auth.signOut()">Sign out</button>`);
+  return loginShell(`<h3>Staff sign in</h3><p class="muted small" style="margin:0 0 16px">For AEV staff and servicing partners.</p><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
     <label>Email<input name="email" type="email" required autocomplete="username"></label>
-    <label>Password <span class="small">(leave blank to get an email link instead)</span><input name="password" type="password" autocomplete="current-password"></label>
-    <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted"></div></form></div>`;
+    <label>Password <span class="small">(leave blank to get a sign-in link by email)</span><input name="password" type="password" autocomplete="current-password"></label>
+    <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted"></div></form>`);
 }
 function setPassword(first){
   dlg.innerHTML = `<h3>${first?'Welcome. Choose a password':'Change password'}</h3><form class="f" id="pwf" style="grid-template-columns:1fr"><label>New password (at least 10 characters)<input name="pw" type="password" autocomplete="new-password" minlength="10" required></label><label>Repeat it<input name="pw2" type="password" autocomplete="new-password" required></label><div id="pwmsg" class="small muted"></div></form><div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="dlg.close()">${first?'Later':'Cancel'}</button><button class="btn pri" id="pwok">Save password</button></div>`;
@@ -311,7 +344,9 @@ function render(){
   const h = (location.hash || '#/').slice(1).split('/').filter(Boolean);
   const app = document.getElementById('app');
   const v = h[0]||'';
-  if (CLOUD && !(ME && ME.staff)) { app.innerHTML = sb ? vLogin() : '<p class="muted">Loading…</p>'; return; }
+  const authView = CLOUD && !(ME && ME.staff) || h[0]==='login-preview';
+  document.body.classList.toggle('auth', !!authView);
+  if (authView) { app.innerHTML = (sb || !CLOUD) ? vLogin() : '<p class="muted" style="padding:40px">Loading…</p>'; return; }
   try {
     app.innerHTML =
       v==='' ? vDash() :
@@ -533,6 +568,46 @@ function mailtoFor(x){
   q.set('subject', `Payment statement ${x.num}: ${$(x.r.open+x.prior)} due ${fmtD(x.r.due)}`); q.set('body', invoiceText(x));
   return `mailto:${encodeURIComponent(billTo(x.b))}?${q.toString().replace(/\+/g,'%20')}`;
 }
+function emailHTML(x){ // inline-styled copy of the statement for email clients
+  const { l, g, r, num, prior } = x, b = x.b, ld = lender(l.lender);
+  const td = 'padding:8px 10px;border-bottom:1px solid #e3e8dd', tdn = td + ';text-align:right';
+  const line = (a, v) => `<tr><td style="${td}">${a}</td><td style="${tdn}">${v}</td></tr>`;
+  const hi = x.b.contact ? esc(x.b.contact.split(/[ (]/)[0]) : '';
+  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2a1c;max-width:640px;margin:0 auto">
+  <div style="border-top:6px solid #4f8a2b;padding:18px 0 6px"><div style="font-size:20px;font-weight:bold;color:#2f5a1a">${esc(ld.name)}</div><div style="color:#667060;font-size:13px">${esc(ld.address)}</div></div>
+  <p>Hello${hi?' '+hi:''},</p><p>Here is your payment statement for loan ${esc(l.ref)}.</p>
+  <table style="border-collapse:collapse;width:100%;font-size:14px">
+  ${line('Statement', esc(num))}${line('Borrower', esc(b.name))}${line('Principal outstanding', $(g.principal))}
+  ${line(`Interest, ${esc(r.period)} (${r.days} days)`, $(r.interest))}
+  ${r.principal?line('Principal'+(l.maturity&&T(r.due)===T(l.maturity)?' due at maturity':''), $(r.principal)):''}
+  ${r.paid?line('Less amount already received or credited', '−'+$(r.paid)):''}
+  ${prior?line('Past-due balance from earlier installments', $(prior)):''}
+  <tr><td style="${td};font-weight:bold">Amount due ${fmtD(r.due)}</td><td style="${tdn};font-weight:bold;font-size:16px">${$(r.open+prior)}</td></tr></table>
+  <p style="font-size:14px"><b>How to pay.</b> ${esc(ld.remit)} Please pay this note separately from any other loan, and reference ${esc(num)}.</p>
+  ${l.assignment==='pending'?`<p style="font-size:13px;color:#667060">This loan was made by AHE and is being assigned to AEV. Until you receive notice that the assignment is complete, continue to pay AHE.</p>`:''}
+  <p>Thank you,<br>${esc(INV().signature)}</p>
+  <p style="font-size:12px;color:#8a9384">Questions about this statement? Reply to this email.</p></div>`;
+}
+function emailItem(x){ return { number:x.num, loanId:x.l.id, due:x.r.due, amount:x.r.open+x.prior, subject:`Payment statement ${x.num}: ${$(x.r.open+x.prior)} due ${fmtD(x.r.due)}`, html:emailHTML(x), text:invoiceText(x) }; }
+async function sendStatements(month, test){
+  const L = invItems(month).filter(x => x.r.state!=='paid' && !(x.rec&&x.rec.sent));
+  const ready = L.filter(x => billTo(x.b)), missing = L.filter(x => !billTo(x.b));
+  const items = test ? L.slice(0,1) : ready;
+  if (!items.length){ alert(test ? 'No unsent statements this month to use for a test.' : 'No statements are ready to send. Each borrower needs a billing email.'); return; }
+  const msg = test ? `Send one sample statement (${items[0].num}) to your own email (${ME.staff?.email||ME.user.email})? No borrower receives it.`
+    : `Approve and email ${items.length} statement${items.length>1?'s':''} due ${mon(month+'-01')}?\n\n` + items.map(x=>`${x.num}  ${$(x.r.open+x.prior)}  to ${billTo(x.b)}`).join('\n') + (INV().cc?`\n\nCC: ${INV().cc}`:'') + (missing.length?`\n\nNot sent (no billing email): ${missing.map(x=>x.b.name).join(', ')}`:'');
+  if (!confirm(msg)) return;
+  setStatus(test ? 'Sending test…' : 'Sending statements…');
+  try {
+    await saving;
+    const { data, error } = await sb.functions.invoke('send-statements', { body: { test: !!test, items: items.map(emailItem) } });
+    if (error){ let m = error.message; try { m = (await error.context.json()).error || m; } catch(e){} throw new Error(m); }
+    await cloudLoad(); render();
+    const s = (data.sent||[]).map(r=>`${r.number} → ${r.to}`).join('\n'), k = (data.skipped||[]).map(r=>`${r.number}: ${r.reason}`).join('\n');
+    setStatus(test ? 'Test sent' : `${(data.sent||[]).length} statement(s) sent`);
+    alert((test?'Test sent:\n':'Sent:\n') + (s||'none') + (k?`\n\nSkipped:\n${k}`:'') + (data.warning?`\n\n${data.warning}`:''));
+  } catch(e){ setStatus('Not sent: ' + (e.message||e), true); alert('Not sent: ' + (e.message||e)); }
+}
 function invStatus(x){
   if (x.r.state === 'paid') return pill('Paid','p-ok');
   if (x.rec && x.rec.sent) return pill('Sent ' + fmtD(x.rec.sent), 'p-info');
@@ -547,13 +622,15 @@ function vInvoices(month){
   return `<div class="row" style="justify-content:space-between"><h2>Invoices</h2>
     <div class="row"><select onchange="sessionStorage.setItem('invMonth',this.value);render()">${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>Due in ${mon(m+'-01')}</option>`).join('')}</select>
     <a class="btn pri" href="#/invoices/package/${month}">Open package (${L.length})</a></div></div>
-  <div class="card"><p class="small muted" style="margin-top:0">One statement per note per installment, in the name of the lender of record. Statements should go out ${INV().leadDays} days before the due date. The package opens every statement for the month, ready to print or save as one PDF, and each row has an email draft that opens in your own mail program. Nothing is sent automatically.</p>
-  ${noEmail.length?`<div class="flag">No billing email on file for ${noEmail.map(esc).join(', ')}. Add one on the borrower page so the email draft is addressed.</div>`:''}
+  <div class="card"><p class="small muted" style="margin-top:0">One statement per note per installment, in the name of the lender of record. Statements should go out ${INV().leadDays} days before the due date. The package opens every statement for the month, ready to print or save as one PDF. Nothing goes to a borrower until a staff member approves the month's batch.</p>
+  ${noEmail.length?`<div class="flag">No billing email on file for ${noEmail.map(esc).join(', ')}. Add one on the borrower page before sending.</div>`:''}
   <table><tr><th>Statement</th><th>Borrower</th><th>Lender</th><th>Due</th><th class="n">Amount due</th><th>Status</th><th>Send to</th><th></th></tr>
   ${L.map(x=>`<tr><td>${esc(x.num)}</td><td>${esc(x.b.name)}</td><td>${lenderPill(x.l.lender)}</td><td>${fmtD(x.r.due)}</td><td class="n">${$(x.r.open+x.prior)}</td><td>${invStatus(x)}</td><td class="small">${esc(billTo(x.b))||'<span class="muted">none</span>'}</td>
     <td class="row"><a class="btn sm" href="#/invoices/${x.l.id}/${x.i}">Open</a>${x.r.state!=='paid'?`<a class="btn sm" href="${esc(mailtoFor(x))}">Email draft</a>`:''}${x.rec&&x.rec.sent?'':x.r.state!=='paid'?`<button class="btn sm" onclick="markSent('${x.num}','${x.l.id}','${x.r.due}',${x.r.open+x.prior},'${esc(billTo(x.b))}')">Mark sent</button>`:''}</td></tr>`).join('') || '<tr><td colspan=8 class="muted">No statements due this month.</td></tr>'}
   </table>
-  ${toSend.length>1?`<div class="row" style="margin-top:10px"><button class="btn" onclick="markAllSent('${month}')">Mark all ${toSend.length} as sent</button></div>`:''}</div>`;
+  <div class="row" style="margin-top:10px">${CLOUD && canEdit() && toSend.length ? `<button class="btn pri" onclick="sendStatements('${month}')">Approve and email ${toSend.filter(x=>billTo(x.b)).length} statement${toSend.filter(x=>billTo(x.b)).length===1?'':'s'}</button><button class="btn" onclick="sendStatements('${month}',true)">Send a test to me</button>` : ''}
+  ${toSend.length>1?`<button class="btn" onclick="markAllSent('${month}')">Mark all ${toSend.length} as sent</button>`:''}</div>
+  ${CLOUD?`<p class="small muted">"Approve and email" sends from ${esc(INV().fromName||'Alliance for Economic Vitality')} &lt;statements@allianceeconomicvitality.org&gt;${INV().replyTo?`, replies to ${esc(INV().replyTo)}`:''}. Each borrower's billing email comes from their borrower record. Statements already sent are never sent twice.</p>`:''}</div>`;
 }
 function vInvoicePackage(month){
   const L = invItems(month).filter(x => x.r.state !== 'paid');
@@ -613,6 +690,8 @@ function vSettings(){
   <div class="card"><h3>Invoicing</h3><form class="f" onsubmit="return false">
     <label>Send statements this many days before the due date<input type="number" min="0" max="30" value="${INV().leadDays}" onchange="DB.invoicing=Object.assign(INV(),{leadDays:+this.value});save();render()"></label>
     <label>CC on every statement email (e.g. accounting)<input value="${esc(INV().cc)}" onchange="DB.invoicing=Object.assign(INV(),{cc:this.value.trim()});save()"></label>
+    <label>Sender name<input value="${esc(INV().fromName||'Alliance for Economic Vitality')}" onchange="DB.invoicing=Object.assign(INV(),{fromName:this.value.trim()});save()"></label>
+    <label>Replies go to (a mailbox staff read)<input type="email" value="${esc(INV().replyTo||'')}" onchange="DB.invoicing=Object.assign(INV(),{replyTo:this.value.trim()});save()"></label>
     <label style="grid-column:1/-1">Email sign-off<input value="${esc(INV().signature)}" onchange="DB.invoicing=Object.assign(INV(),{signature:this.value});save()"></label></form></div>
   <div class="card"><h3>Lenders and payment instructions</h3>${DB.lenders.map((l,i)=>`<form class="f" onsubmit="return false" style="margin-bottom:14px"><label>Lender<input value="${esc(l.name)}" disabled></label><label>Bank<input value="${esc(l.bank)}" onchange="DB.lenders[${i}].bank=this.value;save()"></label><label style="grid-column:1/-1">Remittance text on invoices<textarea onchange="DB.lenders[${i}].remit=this.value;save()">${esc(l.remit)}</textarea></label></form>`).join('')}</div>`;
 }
