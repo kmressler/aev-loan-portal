@@ -324,6 +324,7 @@ function vDash(){
   const L = DB.loans.map(l => ({l, g:ledger(l)}));
   const act = L.filter(x => x.l.status==='active');
   const out = lid => act.filter(x=>x.l.lender===lid).reduce((t,x)=>t+x.g.principal,0);
+  const outA = a => act.filter(x=>x.l.lender==='AHE'&&x.l.assignment===a).reduce((t,x)=>t+x.g.principal,0);
   const pd = act.flatMap(x => x.g.pastDue.map(r => ({...x, r})));
   const soon = act.flatMap(x => x.g.rows.filter(r => r.open>0 && T(r.due)>=T(TODAY) && days(TODAY,r.due)<=45).map(r=>({...x,r}))).sort((a,b)=>T(a.r.due)-T(b.r.due));
   const next30 = act.flatMap(x => x.g.rows.filter(r => r.open>0 && T(r.due)>=T(TODAY) && days(TODAY,r.due)<=30)).reduce((t,r)=>t+r.open,0);
@@ -336,7 +337,8 @@ function vDash(){
   <div class="grid g4">
     <div class="card kpi"><div class="l">Outstanding principal</div><div class="v">${$0(out('AEV')+out('AHE'))}</div><div class="s">${act.length} active loans</div></div>
     <div class="card kpi"><div class="l">On AEV books</div><div class="v">${$0(out('AEV'))}</div><div class="s">Lender of record AEV</div></div>
-    <div class="card kpi"><div class="l">On AHE books, moving to AEV</div><div class="v">${$0(out('AHE'))}</div><div class="s">Assignment approved, not executed</div></div>
+    <div class="card kpi"><div class="l">On AHE books, moving to AEV</div><div class="v">${$0(outA('pending'))}</div><div class="s">Assignment approved, not executed</div></div>
+    <div class="card kpi"><div class="l">Kept at AHE</div><div class="v">${$0(outA('retained'))}</div><div class="s">Stays on AHE's books</div></div>
     <div class="card kpi"><div class="l">Past due</div><div class="v" style="color:${pd.length?'var(--bad)':'var(--ok)'}">${$(pd.reduce((t,x)=>t+x.r.open,0))}</div><div class="s">${pd.length} installment(s) · ${$(next30)} due in next 30 days</div></div>
   </div>
   <div class="grid g2">
