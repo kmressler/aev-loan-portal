@@ -231,8 +231,9 @@ function acceptParams(){ return new URLSearchParams((location.hash.split('?')[1]
 function vAccept(){
   const q = acceptParams(), t = q.get('t');
   if (!q.get('th')) return loginShell(`<h3>Link incomplete</h3><p class="muted">This sign-in link is missing part of its address. Try copying the whole link from the email, or ask an administrator to send a new one.</p><a class="btn" href="#/">Go to sign in</a>`);
-  return loginShell(`<h3>${t==='invite'?'Welcome to the AEV loan portal':'Sign in to the AEV loan portal'}</h3>
-    <p class="muted">${t==='invite'?'Click Continue to confirm your email. You will then choose a password.':'Click Continue to finish signing in.'}</p>
+  const first = t==='invite' || q.get('pw')==='1';
+  return loginShell(`<h3>${first?'Welcome to the AEV loan portal':'Sign in to the AEV loan portal'}</h3>
+    <p class="muted">${first?'Click Continue to confirm your email. You will then choose a password.':'Click Continue to finish signing in.'}</p>
     <button class="btn pri" id="acceptbtn" onclick="acceptLink()">Continue</button><div id="acceptmsg" class="small muted" style="margin-top:10px"></div>`);
 }
 async function acceptLink(){
@@ -241,7 +242,7 @@ async function acceptLink(){
   while (!sb) await new Promise(r => setTimeout(r, 200));
   const { data, error } = await sb.auth.verifyOtp({ token_hash: q.get('th'), type: t==='invite' ? 'invite' : t==='recovery' ? 'recovery' : 'email' });
   if (error){ b.disabled = false; m.innerHTML = 'This link has expired or was already used. Ask an administrator for a new one, or <a href="#/">sign in</a> with your password or a new email link.'; return; }
-  NEED_PW = t==='invite' || t==='recovery';
+  NEED_PW = t==='invite' || t==='recovery' || q.get('pw')==='1';
   history.replaceState(null, '', location.pathname + '#/');
   await afterSignIn(data.user);
 }
