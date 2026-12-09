@@ -35,8 +35,8 @@ tr.click{cursor:pointer}tr.click:hover td{background:#fafbfc}
 .btn{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:7px;cursor:pointer;font:inherit;color:var(--ink)}
 .btn:hover{background:#f3f5f8}.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}.btn.pri:hover{background:#2d5c1d}.btn.sm{padding:3px 8px;font-size:12px}
 dl.kv{display:grid;grid-template-columns:180px 1fr;gap:6px 12px;margin:0}dl.kv dt{color:var(--muted)}dl.kv dd{margin:0}
-form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
-form.f label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
+.f label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
 input,select,textarea{font:inherit;padding:6px 8px;border:1px solid #cdd3dc;border-radius:6px;background:#fff;color:var(--ink)}
 textarea{min-height:60px}
 .check{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px dashed var(--line)}
@@ -97,7 +97,7 @@ header nav a{padding:14px 7px;font-size:13px}
 <main id="app"></main>
 <dialog id="dlg"></dialog>
 <script src="community-map.js" defer></script>
-
+<script src="impact.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -132,8 +132,8 @@ function seed(){ return { version:1, lenders:[], products:[], productNotes:'', b
 /* ---------- storage: local (this browser) or cloud (Supabase) ---------- */
 const CONFIG = { supabaseUrl: 'https://scpdmtdcirsutalgcwlu.supabase.co', supabaseKey: 'sb_publishable_gvS5IFfaaEVWKzFeim8VFg_g5HRjhZU' };   // filled in for the hosted version
 const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
-const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents','capital','reserve','prospects','client_notes','collection_actions','cost_items','lender_reports'];
-const OPTIONAL_TABLES = new Set(['prospects','client_notes','collection_actions','cost_items','lender_reports']);   // added in 010; tolerate their absence
+const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents','capital','reserve','prospects','client_notes','collection_actions','cost_items','lender_reports'].concat(window.IMPACT_TABLES||[]);
+const OPTIONAL_TABLES = new Set(['prospects','client_notes','collection_actions','cost_items','lender_reports'].concat(window.IMPACT_TABLES||[]));   // added in 010; tolerate their absence
 const SKIP = new Set(['created_at','updated_at','created_by']);
 const snake = k => k.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_,c) => c.toUpperCase());
@@ -167,6 +167,8 @@ async function cloudLoad(){
   DB.quickbooks = qb.data?.value || {}; QBSNAP = JSON.stringify(DB.quickbooks);
   const pf = await sb.from('settings').select('*').eq('key','portfolio').maybeSingle();
   DB.portfolio = pf.data?.value || {}; PFSNAP = JSON.stringify(DB.portfolio);
+  const im = await sb.from('settings').select('*').eq('key','impact').maybeSingle();
+  DB.impactSettings = im.data?.value || {}; IMSNAP = JSON.stringify(DB.impactSettings);
   const pr = await sb.from('settings').select('*').eq('key','profitability').maybeSingle();
   DB.profitability = pr.data?.value || {}; PRSNAP = JSON.stringify(DB.profitability);
   const st = await sb.from('staff').select('user_id,email,full_name,role'); DB.staffList = (st.data||[]).map(rowIn);
@@ -190,10 +192,12 @@ async function sync(){
   if (pv !== PFSNAP && !isAcct()){ const { error } = await sb.from('settings').upsert({ key:'portfolio', value:DB.portfolio||{} }); if (error) throw error; PFSNAP = pv; }
   const rv = JSON.stringify(DB.profitability||{});
   if (rv !== PRSNAP && canEdit()){ const { error } = await sb.from('settings').upsert({ key:'profitability', value:DB.profitability||{} }); if (error) throw error; PRSNAP = rv; }
+  const imv = JSON.stringify(DB.impactSettings||{});
+  if (imv !== IMSNAP && typeof canEditImpactSettings==='function' && canEditImpactSettings()){ const { error } = await sb.from('settings').upsert({ key:'impact', value:DB.impactSettings||{} }); if (error) throw error; IMSNAP = imv; }
   if (iv !== INVSNAP && !isAcct()){ const { error } = await sb.from('settings').upsert({ key:'invoicing', value:DB.invoicing||{} }); if (error) throw error; INVSNAP = iv; }
   setStatus('All changes saved');
 }
-let INVSNAP = '{}', QBSNAP = '{}', PFSNAP = '{}', PRSNAP = '{}';
+let INVSNAP = '{}', QBSNAP = '{}', PFSNAP = '{}', PRSNAP = '{}', IMSNAP = '{}';
 async function cloudStart(){
   await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
@@ -692,6 +696,7 @@ function vLoan(id, tab){
       <div class="card"><h3>Development services sessions</h3>${sessionsTable(DB.sessions.filter(s=>s.loanId===id||(!s.loanId&&s.borrowerId===l.borrowerId)))}
       <button class="btn" style="margin-top:8px" onclick="addSession('${l.borrowerId}','${id}')">Log session</button></div>`;
   }
+  if (tab==='impact') body = typeof impactLoanTab==='function' ? impactLoanTab(l) : '';
   if (tab==='documents'){
     const ds = DB.documents.filter(d => d.loanId === id).sort((a,b) => String(b.uploadedAt||'').localeCompare(String(a.uploadedAt||'')));
     body = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Documents</h3><label class="btn pri">Upload document<input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" style="display:none" onchange="attachDoc('${id}', this.files[0])"></label></div>
@@ -701,7 +706,7 @@ function vLoan(id, tab){
   }
   return `<div class="small"><a href="#/loans">Loans</a> /</div>
     <div class="row" style="justify-content:space-between"><h2>${esc(b.name)} · ${$0(l.amount)} <span class="muted" style="font-weight:400">${esc(l.ref)}</span></h2><div>${lenderPill(l.lender)} ${loanHealth(l,g)}</div></div>
-    <div class="tabs">${T_('overview','Overview')}${T_('schedule','Payment schedule')}${T_('payments','Payments')}${T_('process','Process & services')}${T_('documents','Documents')}${T_('collections','Collections')}</div>${tab==='collections' ? collectionsTab(l) : body}`;
+    <div class="tabs">${T_('overview','Overview')}${T_('schedule','Payment schedule')}${T_('payments','Payments')}${T_('process','Process & services')}${typeof canSeeImpact==='function'&&canSeeImpact()?T_('impact','Impact'):''}${T_('documents','Documents')}${T_('collections','Collections')}</div>${tab==='collections' ? collectionsTab(l) : body}`;
 }
 
 function sessionsTable(ss){
@@ -1211,6 +1216,7 @@ function vBorrower(id){
   return `<div class="small"><a href="#/borrowers">Borrowers</a> /</div><div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2><button class="btn" onclick="editBorrower('${id}')">Edit</button></div>
   <div class="grid g2"><div class="card"><dl class="kv"><dt>Type</dt><dd>${esc(b.type)}</dd><dt>Contact</dt><dd>${esc(b.contact)||'—'}</dd><dt>Email</dt><dd>${esc(b.email)||'—'}</dd><dt>Billing email</dt><dd>${esc(b.billingEmail||b.email)||'<span class="muted">none (statements cannot be emailed)</span>'}</dd><dt>Phone</dt><dd>${esc(b.phone)||'—'}</dd><dt>Address</dt><dd>${esc(b.address)}</dd><dt>Notes</dt><dd>${esc(b.notes)}</dd></dl></div>
   <div class="card"><h3>Loans</h3><table>${ls.map(l=>{const g=ledger(l);return `<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${loanHealth(l,g)}</td></tr>`}).join('')}</table></div></div>
+  ${typeof impactBorrowerCard==='function'?impactBorrowerCard(id):''}
   <div class="card"><h3>Borrower portal access</h3><p class="small muted" style="margin-top:0">Borrowers can sign in to see only their own loans, schedule, payments and statements. Internal notes and flags are never shown.</p>
     <div id="bpa-${id}" class="small muted">${CLOUD?'Loading…':'Available on the live portal.'}</div>
     <div class="row" style="margin-top:8px"><a class="btn" href="#/as/${id}">Preview as borrower</a>${CLOUD&&canEdit()?`<button class="btn" onclick="inviteBorrower('${id}')">Invite to portal…</button>`:''}</div></div>
