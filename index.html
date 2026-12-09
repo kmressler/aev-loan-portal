@@ -116,6 +116,8 @@ async function cloudLoad(){
   }
   const { data } = await sb.from('settings').select('*').eq('key','product_notes').maybeSingle();
   DB.productNotes = data?.value?.text || '';
+  const inv = await sb.from('settings').select('*').eq('key','invoicing').maybeSingle();
+  DB.invoicing = inv.data?.value || {}; INVSNAP = JSON.stringify(DB.invoicing);
   LOADED_AT = Date.now();
 }
 async function sync(){
@@ -128,8 +130,11 @@ async function sync(){
     const keep = new Set(DB[t].map(o => o.id)), gone = [...SNAP[t].keys()].filter(id => !keep.has(id));
     if (gone.length){ const { error } = await sb.from(t).delete().in('id', gone); if (error) throw error; gone.forEach(id => SNAP[t].delete(id)); }
   }
+  const iv = JSON.stringify(DB.invoicing||{});
+  if (iv !== INVSNAP){ const { error } = await sb.from('settings').upsert({ key:'invoicing', value:DB.invoicing||{} }); if (error) throw error; INVSNAP = iv; }
   setStatus('All changes saved');
 }
+let INVSNAP = '{}';
 async function cloudStart(){
   await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
@@ -298,7 +303,8 @@ const ROUTES = [['#/','Dashboard'],['#/loans','Loans'],['#/payments','Payments']
 function nav(){
   const h = location.hash || '#/';
   document.getElementById('nav').innerHTML = ROUTES.map(([r,t]) => `<a href="${r}" class="${(r==='#/'?h==='#/'||h==='':h.startsWith(r))?'on':''}">${t}</a>`).join('');
-  document.getElementById('asof').innerHTML = 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
+  const nn = (CLOUD && !(ME&&ME.staff)) ? 0 : notifications().length;
+  document.getElementById('asof').innerHTML = (nn ? `<a href="#/" style="color:#fff;background:#b42318;border-radius:99px;padding:1px 8px;margin-right:8px">${nn} to do</a>` : '') + 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
 }
 function render(){
   TODAY = todayISO(); nav();
@@ -312,7 +318,7 @@ function render(){
       v==='loans' ? (h[1] ? vLoan(h[1], h[2]) : vLoans()) :
       v==='upload' ? vUpload() :
       v==='payments' ? vPayments() :
-      v==='invoices' ? (h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
+      v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
       v==='borrowers' ? (h[1] ? vBorrower(h[1]) : vBorrowers()) :
       v==='products' ? vProducts() :
       v==='settings' ? vSettings() : '<p>Not found</p>';
@@ -343,6 +349,7 @@ function vDash(){
     <div class="card kpi"><div class="l">Kept at AHE</div><div class="v">${$0(outA('retained'))}</div><div class="s">Stays on AHE's books</div></div>
     <div class="card kpi"><div class="l">Past due</div><div class="v" style="color:${pd.length?'var(--bad)':'var(--ok)'}">${$(pd.reduce((t,x)=>t+x.r.open,0))}</div><div class="s">${pd.length} installment(s) · ${$(next30)} due in next 30 days</div></div>
   </div>
+  ${(() => { const N = notifications(); return N.length ? `<div class="card"><h3>To do</h3>${N.map(x=>`<div class="flag ${x.level==='bad'?'policy':''}"><a href="${x.href}" style="color:inherit">${esc(x.text)}</a></div>`).join('')}</div>` : ''; })()}
   <div class="grid g2">
     <div class="card"><h3>Alerts</h3>
       ${pd.map(x => `<div class="flag ${x.r.state==='late'?'policy':''}"><b>${esc(borrower(x.l.borrowerId).name)}</b> · ${esc(x.l.ref)}: ${$(x.r.open)} due ${fmtD(x.r.due)} is ${x.r.dpd} days past due${x.r.state==='late'?' (past the '+GRACE_DAYS+'-day grace period)':''}. Pay to ${lender(x.l.lender).short}.</div>`).join('')}
@@ -471,38 +478,107 @@ function vPayments(){
   ${ps.map(p=>{const l=byId(DB.loans,p.loanId); return `<tr class="click" onclick="location.hash='#/loans/${l.id}/payments'"><td>${fmtD(p.date)}${p.estimated?' <span class="pill p-warn">assumed</span>':''}</td><td>${esc(borrower(l.borrowerId).name)}<div class="small muted">${esc(l.ref)}</div></td><td>${lenderPill(l.lender)}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method)}</td><td class="small">${esc(p.note)}</td></tr>`}).join('')}</table></div>`;
 }
 
-/* invoices: one per scheduled installment, numbered by loan ref + due month */
-function invList(){
+/* ---------- invoices: one per note per installment, from the lender of record ---------- */
+const INV = () => Object.assign({ leadDays:10, cc:'', signature:'Alliance for Economic Vitality loan servicing' }, DB.invoicing||{});
+const invNum = (l, r) => `${l.ref}-${r.due.slice(0,7).replace('-','')}`;
+const billTo = b => b.billingEmail || b.email || '';
+function invItems(month){
   const out = [];
   for (const l of DB.loans){ if (l.status!=='active') continue; const g = ledger(l);
-    g.rows.forEach((r,i) => { if (T(r.due) - T(TODAY) > 45*864e5) return; const num = `${l.ref}-${r.due.slice(0,7).replace('-','')}`; const rec = DB.invoices.find(x=>x.number===num)||{}; out.push({l, r, i, num, rec}); }); }
-  return out.sort((a,b)=>T(b.r.due)-T(a.r.due));
+    g.rows.forEach((r,i) => { if (r.due.slice(0,7) !== month) return;
+      const prior = g.rows.slice(0,i).filter(x=>x.state==='grace'||x.state==='late').reduce((t,x)=>t+x.open,0);
+      const num = invNum(l,r), rec = DB.invoices.find(x=>x.number===num)||null;
+      const sendBy = iso(T(r.due) - INV().leadDays*864e5);
+      out.push({ l, g, r, i, num, rec, prior, due: r.open + prior, sendBy, b: borrower(l.borrowerId) }); }); }
+  return out.sort((a,b)=>T(a.r.due)-T(b.r.due) || a.l.ref.localeCompare(b.l.ref));
 }
-function vInvoices(){
-  const L = invList();
-  return `<h2>Invoices</h2><div class="card"><p class="small muted" style="margin-top:0">One invoice per note per installment, issued in the name of the lender of record. Shows installments due through the next 45 days.</p>
-  <table><tr><th>Invoice</th><th>Borrower</th><th>Lender</th><th>Due</th><th class="n">Amount</th><th>Payment</th><th>Sent</th><th></th></tr>
-  ${L.map(x=>`<tr><td>${esc(x.num)}</td><td>${esc(borrower(x.l.borrowerId).name)}</td><td>${lenderPill(x.l.lender)}</td><td>${fmtD(x.r.due)}</td><td class="n">${$(x.r.total)}</td><td>${pill(STATE[x.r.state][0],STATE[x.r.state][1])}</td><td>${x.rec.sent?fmtD(x.rec.sent):'<span class="muted">—</span>'}</td><td class="row"><a class="btn sm" href="#/invoices/${x.l.id}/${x.i}">Open</a>${x.rec.sent?'':`<button class="btn sm" onclick="markSent('${x.num}','${x.l.id}')">Mark sent</button>`}</td></tr>`).join('')}</table></div>`;
+function nextInvoiceMonth(){ // the month of the next due date on or after today (installments fall due on the 1st)
+  const [y,m,d] = TODAY.split('-').map(Number); if (d===1) return TODAY.slice(0,7);
+  return m===12 ? `${y+1}-01` : `${y}-${String(m+1).padStart(2,'0')}`;
 }
-function vInvoice(lid, idx){
-  const l = byId(DB.loans,lid), g = ledger(l), r = g.rows[+idx], b = borrower(l.borrowerId), ld = lender(l.lender);
-  const num = `${l.ref}-${r.due.slice(0,7).replace('-','')}`;
-  const prior = g.rows.slice(0,+idx).filter(x=>x.state==='grace'||x.state==='late');
-  const priorAmt = prior.reduce((t,x)=>t+x.open,0);
-  return `<div class="noprint row" style="margin-bottom:12px"><a href="#/invoices">← Invoices</a><button class="btn pri" onclick="print()">Print / save PDF</button></div>
-  <div class="inv"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>${esc(ld.name)}</h1><div class="muted">${esc(ld.address)}</div></div><div style="text-align:right"><div style="font-size:20px;font-weight:650">Payment statement</div><div>No. ${esc(num)}</div><div>Due ${fmtD(r.due)}</div></div></div>
+function invoiceHTML(x){
+  const { l, g, r, num, prior } = x, b = x.b, ld = lender(l.lender);
+  return `<div class="inv"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>${esc(ld.name)}</h1><div class="muted">${esc(ld.address)}</div></div><div style="text-align:right"><div style="font-size:20px;font-weight:650">Payment statement</div><div>No. ${esc(num)}</div><div>Statement date ${fmtD(TODAY)}</div><div><b>Due ${fmtD(r.due)}</b></div></div></div>
   <hr style="border:none;border-top:1px solid var(--line);margin:20px 0">
   <div class="grid g2"><div><div class="muted small">BILL TO</div><b>${esc(b.name)}</b><div>${esc(b.contact)}</div><div>${esc(b.address)}</div></div>
   <div><div class="muted small">LOAN</div><div>${esc(l.ref)} · ${esc(product(l.productId)?.name||'Term loan')}</div><div>Principal outstanding ${$(g.principal)}</div><div>${l.rate}% fixed · matures ${fmtD(l.maturity)}</div></div></div>
   <table style="margin-top:24px"><tr><th>Description</th><th class="n">Amount</th></tr>
   <tr><td>Interest, ${esc(r.period)} (${r.days} days)</td><td class="n">${$(r.interest)}</td></tr>
-  ${r.principal?`<tr><td>Principal${T(r.due)===T(l.maturity||'1900-01-01')?' due at maturity':''}</td><td class="n">${$(r.principal)}</td></tr>`:''}
-  ${r.paid?`<tr><td>Less amount received</td><td class="n">−${$(r.paid)}</td></tr>`:''}
-  ${priorAmt?`<tr><td>Past-due balance from earlier installments</td><td class="n">${$(priorAmt)}</td></tr>`:''}
-  <tr><th>Amount due ${fmtD(r.due)}</th><th class="n" style="font-size:16px">${$(r.open+priorAmt)}</th></tr></table>
+  ${r.principal?`<tr><td>Principal${l.maturity&&T(r.due)===T(l.maturity)?' due at maturity':''}</td><td class="n">${$(r.principal)}</td></tr>`:''}
+  ${r.paid?`<tr><td>Less amount already received or credited</td><td class="n">−${$(r.paid)}</td></tr>`:''}
+  ${prior?`<tr><td>Past-due balance from earlier installments</td><td class="n">${$(prior)}</td></tr>`:''}
+  <tr><th>Amount due ${fmtD(r.due)}</th><th class="n" style="font-size:16px">${$(r.open+prior)}</th></tr></table>
   <div style="margin-top:24px" class="small"><b>How to pay.</b> ${esc(ld.remit)} Please pay this note separately from any other loan, and reference ${esc(num)}.</div>
   ${l.assignment==='pending'?`<div class="small muted" style="margin-top:8px">This loan was made by AHE and is being assigned to AEV. Until you receive notice that the assignment is complete, continue to pay AHE.</div>`:''}
   </div>`;
+}
+function invoiceText(x){
+  const { l, r, num, prior } = x, ld = lender(l.lender);
+  return `Hello ${x.b.contact ? x.b.contact.split(/[ (]/)[0] : ''},
+
+Here is your payment statement for loan ${l.ref} from ${ld.name}.
+
+Statement: ${num}
+Due date: ${fmtD(r.due)}
+Interest, ${r.period} (${r.days} days): ${$(r.interest)}${r.principal?`\nPrincipal: ${$(r.principal)}`:''}${r.paid?`\nAlready received or credited: -${$(r.paid)}`:''}${prior?`\nPast-due balance: ${$(prior)}`:''}
+Amount due: ${$(r.open+prior)}
+
+How to pay: ${ld.remit} Please pay this note separately from any other loan and reference ${num}.
+
+Thank you,
+${INV().signature}`;
+}
+function mailtoFor(x){
+  const q = new URLSearchParams(); if (INV().cc) q.set('cc', INV().cc);
+  q.set('subject', `Payment statement ${x.num}: ${$(x.r.open+x.prior)} due ${fmtD(x.r.due)}`); q.set('body', invoiceText(x));
+  return `mailto:${encodeURIComponent(billTo(x.b))}?${q.toString().replace(/\+/g,'%20')}`;
+}
+function invStatus(x){
+  if (x.r.state === 'paid') return pill('Paid','p-ok');
+  if (x.rec && x.rec.sent) return pill('Sent ' + fmtD(x.rec.sent), 'p-info');
+  if (T(TODAY) >= T(x.sendBy)) return pill('Send now','p-warn');
+  return pill('Send by ' + fmtD(x.sendBy), 'p-mute');
+}
+function vInvoices(month){
+  month = month || sessionStorage.getItem('invMonth') || nextInvoiceMonth();
+  const L = invItems(month), toSend = L.filter(x => x.r.state!=='paid' && !(x.rec&&x.rec.sent));
+  const noEmail = [...new Set(L.filter(x=>!billTo(x.b)).map(x=>x.b.name))];
+  const months = []; for (let k=-2;k<=4;k++) months.push(addMonths1st(TODAY.slice(0,8)+'01', k).slice(0,7));
+  return `<div class="row" style="justify-content:space-between"><h2>Invoices</h2>
+    <div class="row"><select onchange="sessionStorage.setItem('invMonth',this.value);render()">${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>Due in ${mon(m+'-01')}</option>`).join('')}</select>
+    <a class="btn pri" href="#/invoices/package/${month}">Open package (${L.length})</a></div></div>
+  <div class="card"><p class="small muted" style="margin-top:0">One statement per note per installment, in the name of the lender of record. Statements should go out ${INV().leadDays} days before the due date. The package opens every statement for the month, ready to print or save as one PDF, and each row has an email draft that opens in your own mail program. Nothing is sent automatically.</p>
+  ${noEmail.length?`<div class="flag">No billing email on file for ${noEmail.map(esc).join(', ')}. Add one on the borrower page so the email draft is addressed.</div>`:''}
+  <table><tr><th>Statement</th><th>Borrower</th><th>Lender</th><th>Due</th><th class="n">Amount due</th><th>Status</th><th>Send to</th><th></th></tr>
+  ${L.map(x=>`<tr><td>${esc(x.num)}</td><td>${esc(x.b.name)}</td><td>${lenderPill(x.l.lender)}</td><td>${fmtD(x.r.due)}</td><td class="n">${$(x.r.open+x.prior)}</td><td>${invStatus(x)}</td><td class="small">${esc(billTo(x.b))||'<span class="muted">none</span>'}</td>
+    <td class="row"><a class="btn sm" href="#/invoices/${x.l.id}/${x.i}">Open</a>${x.r.state!=='paid'?`<a class="btn sm" href="${esc(mailtoFor(x))}">Email draft</a>`:''}${x.rec&&x.rec.sent?'':x.r.state!=='paid'?`<button class="btn sm" onclick="markSent('${x.num}','${x.l.id}','${x.r.due}',${x.r.open+x.prior},'${esc(billTo(x.b))}')">Mark sent</button>`:''}</td></tr>`).join('') || '<tr><td colspan=8 class="muted">No statements due this month.</td></tr>'}
+  </table>
+  ${toSend.length>1?`<div class="row" style="margin-top:10px"><button class="btn" onclick="markAllSent('${month}')">Mark all ${toSend.length} as sent</button></div>`:''}</div>`;
+}
+function vInvoicePackage(month){
+  const L = invItems(month).filter(x => x.r.state !== 'paid');
+  return `<div class="noprint row" style="margin-bottom:12px"><a href="#/invoices">← Invoices</a><button class="btn pri" onclick="print()">Print / save all as PDF</button></div>
+  <div class="noprint card"><h3>Statements due in ${mon(month+'-01')}: ${L.length}</h3><table><tr><th>Statement</th><th>Borrower</th><th>Pay to</th><th class="n">Amount due</th><th>Send to</th><th>Send by</th></tr>
+  ${L.map(x=>`<tr><td>${esc(x.num)}</td><td>${esc(x.b.name)}</td><td>${esc(lender(x.l.lender).short)}</td><td class="n">${$(x.r.open+x.prior)}</td><td>${esc(billTo(x.b))||'—'}</td><td>${fmtD(x.sendBy)}</td></tr>`).join('')}</table>
+  <p class="small muted">Each statement prints on its own page. Save as PDF from the print dialog to attach them to emails.</p></div>
+  ${L.map(x=>`<div style="break-after:page;page-break-after:always;margin-bottom:24px">${invoiceHTML(x)}</div>`).join('')}`;
+}
+function vInvoice(lid, idx){
+  const l = byId(DB.loans,lid), g = ledger(l), r = g.rows[+idx]; if (!r) return 'Not found';
+  const x = invItems(r.due.slice(0,7)).find(y => y.l.id===lid && y.i===+idx) || { l, g, r, i:+idx, num:invNum(l,r), prior:0, b:borrower(l.borrowerId) };
+  return `<div class="noprint row" style="margin-bottom:12px"><a href="#/invoices">← Invoices</a><button class="btn pri" onclick="print()">Print / save PDF</button>${r.state!=='paid'?`<a class="btn" href="${esc(mailtoFor(x))}">Email draft</a>`:''}</div>${invoiceHTML(x)}`;
+}
+function notifications(){
+  const n = [];
+  const L = invItems(nextInvoiceMonth()).concat(invItems(TODAY.slice(0,7)));
+  const seen = new Set();
+  for (const x of L){ if (seen.has(x.num)) continue; seen.add(x.num);
+    if (x.r.state!=='paid' && !(x.rec&&x.rec.sent) && T(TODAY) >= T(x.sendBy)) n.push({ level:'warn', text:`Send statement ${x.num} to ${x.b.name}: ${$(x.r.open+x.prior)} due ${fmtD(x.r.due)}.`, href:'#/invoices' }); }
+  for (const l of DB.loans){ if (l.status!=='active') continue; const g = ledger(l);
+    for (const r of g.pastDue) n.push({ level: r.state==='late'?'bad':'warn', text:`${borrower(l.borrowerId).name} · ${l.ref}: ${$(r.open)} due ${fmtD(r.due)} is ${r.dpd} days past due.`, href:`#/loans/${l.id}/schedule` });
+    if (l.maturity && days(TODAY,l.maturity) >= 0 && days(TODAY,l.maturity) <= 60) n.push({ level:'warn', text:`${borrower(l.borrowerId).name} · ${l.ref}: balloon of ${$(g.principal)} due ${fmtD(l.maturity)}.`, href:`#/loans/${l.id}` });
+  }
+  return n;
 }
 
 function vBorrowers(){
@@ -514,7 +590,7 @@ function vBorrower(id){
   const b = byId(DB.borrowers,id); if (!b) return 'Not found';
   const ls = DB.loans.filter(l=>l.borrowerId===id);
   return `<div class="small"><a href="#/borrowers">Borrowers</a> /</div><div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2><button class="btn" onclick="editBorrower('${id}')">Edit</button></div>
-  <div class="grid g2"><div class="card"><dl class="kv"><dt>Type</dt><dd>${esc(b.type)}</dd><dt>Contact</dt><dd>${esc(b.contact)||'—'}</dd><dt>Email</dt><dd>${esc(b.email)||'—'}</dd><dt>Phone</dt><dd>${esc(b.phone)||'—'}</dd><dt>Address</dt><dd>${esc(b.address)}</dd><dt>Notes</dt><dd>${esc(b.notes)}</dd></dl></div>
+  <div class="grid g2"><div class="card"><dl class="kv"><dt>Type</dt><dd>${esc(b.type)}</dd><dt>Contact</dt><dd>${esc(b.contact)||'—'}</dd><dt>Email</dt><dd>${esc(b.email)||'—'}</dd><dt>Billing email</dt><dd>${esc(b.billingEmail||b.email)||'<span class="muted">none (statements cannot be emailed)</span>'}</dd><dt>Phone</dt><dd>${esc(b.phone)||'—'}</dd><dt>Address</dt><dd>${esc(b.address)}</dd><dt>Notes</dt><dd>${esc(b.notes)}</dd></dl></div>
   <div class="card"><h3>Loans</h3><table>${ls.map(l=>{const g=ledger(l);return `<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${loanHealth(l,g)}</td></tr>`}).join('')}</table></div></div>
   <div class="card"><h3>Development services sessions</h3>${sessionsTable(DB.sessions.filter(s=>s.borrowerId===id))}<button class="btn" style="margin-top:8px" onclick="addSession('${id}')">Log session</button></div>`;
 }
@@ -534,6 +610,10 @@ function vSettings(){
   <div class="row"><button class="btn pri" onclick="exportData()">Export data (JSON)</button><button class="btn" onclick="exportCSV()">Export payments (CSV)</button></div></div>` :
   `<div class="card"><h3>Where your data lives</h3><p>This copy keeps everything in this browser on this computer. Nothing is sent anywhere. Use Export to back it up or move it to another computer.</p>
   <div class="row"><button class="btn pri" onclick="exportData()">Export data (JSON)</button><label class="btn">Import data<input type="file" accept=".json" style="display:none" onchange="importData(this.files[0])"></label><button class="btn" onclick="exportCSV()">Export payments (CSV)</button><button class="btn" onclick="if(confirmReset())resetData()">Reset to starting data</button></div></div>`}
+  <div class="card"><h3>Invoicing</h3><form class="f" onsubmit="return false">
+    <label>Send statements this many days before the due date<input type="number" min="0" max="30" value="${INV().leadDays}" onchange="DB.invoicing=Object.assign(INV(),{leadDays:+this.value});save();render()"></label>
+    <label>CC on every statement email (e.g. accounting)<input value="${esc(INV().cc)}" onchange="DB.invoicing=Object.assign(INV(),{cc:this.value.trim()});save()"></label>
+    <label style="grid-column:1/-1">Email sign-off<input value="${esc(INV().signature)}" onchange="DB.invoicing=Object.assign(INV(),{signature:this.value});save()"></label></form></div>
   <div class="card"><h3>Lenders and payment instructions</h3>${DB.lenders.map((l,i)=>`<form class="f" onsubmit="return false" style="margin-bottom:14px"><label>Lender<input value="${esc(l.name)}" disabled></label><label>Bank<input value="${esc(l.bank)}" onchange="DB.lenders[${i}].bank=this.value;save()"></label><label style="grid-column:1/-1">Remittance text on invoices<textarea onchange="DB.lenders[${i}].remit=this.value;save()">${esc(l.remit)}</textarea></label></form>`).join('')}</div>`;
 }
 
@@ -772,7 +852,8 @@ function addCheck(id){ openDlg('Add step', TA('text','Step'), fd => { if(!fd.tex
 function markAssigned(id){ openDlg('Assignment executed', F('date','Date executed',TODAY,'date') + '<p class="small muted" style="grid-column:1/-1">The lender of record changes to AEV. Payments already received stay on the loan history.</p>', fd => { const l = byId(DB.loans,id); l.lender='AEV'; l.assignment='assigned'; l.assignedDate=fd.date; l.flags.push({kind:'confirm', text:`Assignment executed ${fd.date}. Confirm CAS journal entries and borrower notice.`}); }); }
 function addSession(bid, lid){ openDlg('Log development services session', F('date','Date',TODAY,'date') + S('loanId','Loan',[['','(general)'],...DB.loans.filter(l=>l.borrowerId===bid).map(l=>[l.id,l.ref])], lid||'') + F('participants','Participants') + TA('topics','Topics covered') + TA('followUp','Follow-up items'),
   fd => { DB.sessions.push({id:uid('S'), borrowerId:bid, loanId:fd.loanId, date:fd.date, participants:fd.participants, topics:fd.topics, followUp:fd.followUp}); }); }
-function markSent(num, lid){ DB.invoices.push({id:uid('I'), number:num, loanId:lid, sent:TODAY}); save(); render(); }
+function markSent(num, lid, due, amount, to){ if (DB.invoices.some(x=>x.number===num)) return; DB.invoices.push({id:uid('I'), number:num, loanId:lid, due, amount, sent:TODAY, sentTo:to||null}); save(); render(); }
+function markAllSent(month){ for (const x of invItems(month)) if (x.r.state!=='paid' && !(x.rec&&x.rec.sent)) DB.invoices.push({id:uid('I'), number:x.num, loanId:x.l.id, due:x.r.due, amount:x.r.open+x.prior, sent:TODAY, sentTo:billTo(x.b)||null}); save(); render(); }
 function addAdvance(id){ openDlg('Record advance', F('date','Date',TODAY,'date') + F('amount','Amount ($)','') + TA('note','Note'), fd => { const l = byId(DB.loans,id); const a = toC(fd.amount); const tot = l.advances.reduce((t,x)=>t+x.amount,0); if (!a || tot + a > l.amount){ alert('Advance must be positive and within the commitment.'); return false; } l.advances.push({date:fd.date, amount:a, note:fd.note}); }); }
 function closeLoan(id){ const l = byId(DB.loans,id); openDlg('Record closing', F('date','Closing date (first advance)',TODAY,'date') + F('adv','First advance ($)',(l.firstAdvance/100).toFixed(2)) + `<p class="small muted" style="grid-column:1/-1">The fee of ${$(l.fee||0)} is netted from the first disbursement. The payment schedule is generated from this date.</p>`,
   fd => { l.closingDate = fd.date; l.interestStart = fd.date; l.status = 'active'; l.advances = [{date:fd.date, amount:toC(fd.adv), note:`Net disbursement ${$(toC(fd.adv)-(l.fee||0))}`}];
@@ -807,8 +888,8 @@ function newLoan(){
       setTimeout(()=>location.hash='#/loans/'+id, 0); });
 }
 function editBorrower(id){
-  const b = id ? byId(DB.borrowers,id) : {name:'',type:'Business',contact:'',email:'',phone:'',address:'',notes:''};
-  openDlg(id?'Edit borrower':'New borrower', F('name','Name',b.name) + S('type','Type',[['Business','Business'],['Nonprofit','Nonprofit']],b.type) + F('contact','Contact',b.contact) + F('email','Email',b.email,'email') + F('phone','Phone',b.phone) + F('address','Address',b.address) + TA('notes','Notes',b.notes),
+  const b = id ? byId(DB.borrowers,id) : {name:'',type:'Business',contact:'',email:'',billingEmail:'',phone:'',address:'',notes:''};
+  openDlg(id?'Edit borrower':'New borrower', F('name','Name',b.name) + S('type','Type',[['Business','Business'],['Nonprofit','Nonprofit']],b.type) + F('contact','Contact',b.contact) + F('email','Email',b.email,'email') + F('billingEmail','Billing email (statements)',b.billingEmail||'','email') + F('phone','Phone',b.phone) + F('address','Address',b.address) + TA('notes','Notes',b.notes),
     fd => { if (!fd.name) return false; if (id) Object.assign(b, fd); else DB.borrowers.push({id:uid('B'), ...fd}); });
 }
 function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name; a.click(); }
