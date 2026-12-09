@@ -71,5 +71,5 @@ create policy credit_scores_rw on public.credit_scores for all to authenticated
   using ((select public.role_in('admin','manager','editor','bdo')))
   with check ((select public.role_in('admin','manager','editor','bdo')));
 
--- Settings key 'impact' (criteria, tiers): default settings policy already allows staff read, admin/editor write.
+-- Settings key 'impact' (criteria, tiers): settings policies (010) allow staff read, admin/manager/editor write.
 insert into public.settings(key, value) values ('impact', '{}'::jsonb) on conflict (key) do nothing;
