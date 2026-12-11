@@ -98,6 +98,7 @@ header nav a{padding:14px 7px;font-size:13px}
 <dialog id="dlg"></dialog>
 <script src="community-map.js" defer></script>
 <script src="impact.js"></script>
+<script src="board.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -413,7 +414,7 @@ function loanHealth(l, g){
 }
 
 /* ---------- router ---------- */
-const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/settings','Settings']];   // Impact is a tab under Management
+const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/board','Board report'],['#/settings','Settings']];   // Impact is a tab under Management
 const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/quickbooks','QuickBooks']];
 const ROUTES_COLL = [['#/collections','Collections queue'],['#/reports/aging','Aging'],['#/reports/delinquency','Delinquency'],['#/loans','Loans'],['#/borrowers','Borrowers']];
 const ROUTES_BDO = [['#/pipeline','Pipeline'],['#/pipeline/new','New intake'],['#/borrowers','Clients'],['#/products','Products'],['#/map','Community map'],['#/impact','Impact']];
@@ -449,6 +450,7 @@ function render(){
     app.innerHTML = banner + (allow && !allow.includes(v) ? '<p>This page is not part of your role. Use the menu above.</p>' :
       v==='' ? (isAcct() ? vRecon() : hasRole('collections') ? vCollections() : hasRole('bdo') ? vPipeline() : vDash()) :
       v==='pipeline' ? (h[1]==='new' ? vIntake() : h[1] && h[2]==='edit' ? vIntake(h[1]) : h[1] ? vProspect(h[1]) : vPipeline()) :
+      v==='board' ? (typeof vBoard === 'function' ? vBoard() : '<p class="muted">Loading…</p>') :
       v==='collections' ? vCollections() :
       v==='reports' ? vReports(h) :
       v==='management' ? (hasRole('admin','manager','editor','viewer') ? vManagement(h) : '<p>Not available for your role.</p>') :

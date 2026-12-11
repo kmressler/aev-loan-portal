@@ -5,6 +5,7 @@ Web portal for the Alliance for Economic Vitality: loan products, borrowers, loa
 - `index.html` is the whole app (plain HTML and JavaScript, no build step). It is served by GitHub Pages at https://portal.allianceeconomicvitality.org.
 - Data lives in Supabase (project `aev-loan-portal`). Only signed-in users listed in the `staff` table can read anything, and every change is written to `audit_log`. No loan or borrower data is stored in this repository.
 - `community-map.js` is the Community map page (`#/map`, staff only): American Community Survey and 2020 Census overlays, a CDFI investment-area screen and AEV loan locations. Survey numbers come from api.census.gov and need a free Census API key, which staff paste into the page (stored in the `settings` table under `census`, with loan locations).
+- `board.js` is the Board report page (`#/board`, admin, manager, editor and viewer): total lending deployed, capital partners, headline portfolio health, pipeline by stage and impact totals, for staff to present or print for the board packet. It shows no borrower names, aging, collections, salaries or credit data, and board members do not sign in.
 - `supabase/` holds the database schema and access rules. Starting data is kept outside the repository.
 - The Supabase key in `index.html` is the publishable key, which is meant to be public; access is enforced by row level security.
 
