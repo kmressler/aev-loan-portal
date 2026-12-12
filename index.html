@@ -1222,17 +1222,71 @@ function notifications(){
 // A loan counts as a borrower's loan once money has gone out. Pipeline loans (inquiry through closing) are listed separately.
 const FUNDED = new Set(['active','paidoff','default','chargedoff']);
 const isFunded = l => FUNDED.has(l.status);
-const PEOPLE_ROLES = 'Signer, guarantor, owner, contact, mortgagor…';
-const peopleText = ps => (ps||[]).map(p=>[p.name,p.role,p.contact,p.address].map(x=>x||'').join(' | ').replace(/( \| )+$/,'')).join('\n');
-const parsePeople = t => String(t||'').split('\n').map(x=>x.split('|').map(y=>y.trim())).filter(a=>a[0]).map(([name,role,contact,address])=>({name, role:role||'', contact:contact||'', address:address||''}));
+// Parties and contacts on a borrower record. Each entry: {id, name, kind:'person'|'entity', roles:[], title, onLoan, loans:[loan ids, empty = all],
+// email, phone, address, channel, emailOk, textOk, guaranty:'personal'|'corporate'|'', spouseName, spouseContact, spouseConsent, notes}. No SSNs or tax IDs.
+const PARTY_ROLES = [['owner','Owner or principal'],['coborrower','Co-borrower'],['guarantor','Guarantor'],['signer','Signer'],['pledgor','Mortgagor or pledgor'],
+  ['billing','Billing and invoice contact'],['accountant','Accountant'],['counsel','Legal counsel'],['insurance','Insurance agent'],['landlord','Landlord or property manager'],
+  ['keyperson','Key person or emergency contact'],['colender','Other lender or participant'],['other','Other']];
+const ROLE_NAME = Object.fromEntries(PARTY_ROLES);
+const CHANNELS = [['','No preference'],['email','Email'],['phone','Phone'],['text','Text message'],['mail','Mail']];
+const SPOUSE_CONSENT = [['','Not recorded'],['signed','Spousal consent signed'],['pending','Spousal consent pending'],['na','Not required (unmarried or not needed)']];
+const partyLoans = (p, bid) => { const ls = DB.loans.filter(l => l.borrowerId===bid); return !(p.loans||[]).length ? (ls.length > 1 ? 'All loans' : '') : (p.loans||[]).map(id => (byId(DB.loans,id)||{}).ref).filter(Boolean).join(', '); };
+function partyRow(p, bid){
+  const roles = (p.roles||[]).map(r => pill(ROLE_NAME[r]||r, r==='billing'?'p-ok':r==='guarantor'?'p-warn':'p-mute')).join(' ');
+  const g = (p.roles||[]).includes('guarantor') ? `<div class="small muted">${p.guaranty==='corporate'?'Corporate guaranty':p.guaranty==='personal'?'Personal guaranty':'Guaranty'}${p.guaranty==='personal'?` · Spouse: ${esc(p.spouseName||'not recorded')}${p.spouseContact?' ('+esc(p.spouseContact)+')':''}${p.spouseConsent?' · '+esc((SPOUSE_CONSENT.find(x=>x[0]===p.spouseConsent)||[])[1]||''):''}`:''}</div>` : '';
+  const ch = [p.channel ? 'Prefers ' + (CHANNELS.find(x=>x[0]===p.channel)||[])[1].toLowerCase() : '', p.emailOk ? 'email OK' : '', p.textOk ? 'texts OK' : ''].filter(Boolean).join(' · ');
+  const lns = partyLoans(p, bid);
+  return `<tr><td><b>${esc(p.name)}</b>${p.title?`<div class="small muted">${esc(p.title)}</div>`:''}</td><td>${roles}${g}${lns?`<div class="small muted">${esc(lns)}</div>`:''}</td>
+    <td class="small">${[p.email,p.phone].filter(Boolean).map(esc).join('<br>')||'<span class="muted">—</span>'}${p.address?`<div class="muted">${esc(p.address)}</div>`:''}${ch?`<div class="muted">${esc(ch)}</div>`:''}</td>
+    <td>${canIntake()?`<button class="btn sm" onclick="editParty('${bid}','${p.id}')">Edit</button>`:''}</td></tr>`;
+}
 function borrowerProfileCard(b, pipe){
   const ps = b.people||[], row = (k,v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
   const kv = row('Legal name', b.legalName) + row('Entity', b.entityType) + row('Business address', b.address) + row('Mailing address', b.mailingAddress) + row('Website', b.website) + row('Business', b.description);
-  return `<div class="card"><h3>Borrower details</h3>${kv?`<dl class="kv">${kv}</dl>`:'<p class="small muted">No legal or entity details yet. Click Edit to add them from the loan documents.</p>'}
-    ${ps.length?`<h3 style="margin-top:14px">People</h3><table><tr><th>Name</th><th>Role</th><th>Contact</th><th>Address</th></tr>${ps.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.role)}</td><td>${esc(p.contact)}</td><td>${esc(p.address)}</td></tr>`).join('')}</table>`:''}
+  const parties = ps.filter(p => p.onLoan), others = ps.filter(p => !p.onLoan), billing = ps.filter(p => (p.roles||[]).includes('billing'));
+  const tbl = (title, list) => list.length ? `<h3 style="margin-top:14px">${title}</h3><table><tr><th>Name</th><th>Role</th><th>Contact</th><th></th></tr>${list.map(p=>partyRow(p,b.id)).join('')}</table>` : '';
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3>Borrower details</h3>${canIntake()?`<button class="btn sm" onclick="editParty('${b.id}')">Add person or company</button>`:''}</div>
+    ${kv?`<dl class="kv">${kv}</dl>`:'<p class="small muted">No legal or entity details yet. Click Edit to add them from the loan documents.</p>'}
+    ${tbl('Parties to the loan', parties)}${tbl('Other contacts', others)}
+    ${ps.length && !billing.length ? `<p class="small" style="margin-top:10px">${pill('No billing contact','p-warn')} Statements go to the billing email above. Mark someone as the billing and invoice contact to send them there.</p>` : ''}
     ${b.sources?`<p class="small muted" style="margin-top:10px">Sources: ${esc(b.sources)}</p>`:''}</div>
   ${pipe.length?`<div class="card"><h3>In the pipeline (not disbursed)</h3><table>${pipe.map(l=>`<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${pill(l.status.charAt(0).toUpperCase()+l.status.slice(1),'p-mute')}</td></tr>`).join('')}</table></div>`:''}`;
 }
+function editParty(bid, pid){
+  const b = byId(DB.borrowers,bid); b.people = b.people || [];
+  const p = pid ? b.people.find(x=>x.id===pid) : { name:'', kind:'person', roles:[], onLoan:true, loans:[] };
+  const ls = DB.loans.filter(l => l.borrowerId===bid);
+  const cb = (name, val, label, on) => `<label style="display:flex;flex-direction:row;gap:6px;align-items:center;font-weight:400;text-align:left"><input type="checkbox" name="${name}" value="${val}" ${on?'checked':''} style="width:auto;margin:0">${esc(label)}</label>`;
+  const box = (label, inner) => `<div style="grid-column:1/-1"><div class="small muted" style="margin-bottom:4px">${label}</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px 12px">${inner}</div></div>`;
+  openDlg(pid ? 'Edit ' + p.name : 'Add person or company to ' + b.name,
+    F('name','Name',p.name) + S('kind','Person or company',[['person','Person'],['entity','Company or organization']],p.kind||'person') +
+    F('title','Title or firm',p.title||'') + S('onLoan','Party to the loan documents?',[['1','Yes, signed or named in the documents'],['0','No, contact only']],p.onLoan?'1':'0') +
+    box('Roles', PARTY_ROLES.map(([k,t]) => cb('role', k, t, (p.roles||[]).includes(k))).join('')) +
+    (ls.length > 1 ? box('Which loans (none checked means all)', ls.map(l => cb('loan', l.id, l.ref, (p.loans||[]).includes(l.id))).join('')) : '') +
+    F('email','Email',p.email||'','email') + F('phone','Phone',p.phone||'') + F('address','Address',p.address||'') +
+    S('channel','Preferred way to reach them',CHANNELS,p.channel||'') +
+    box('Consent', cb('emailOk','1','OK to email',p.emailOk) + cb('textOk','1','OK to text',p.textOk)) +
+    `<div style="grid-column:1/-1" class="small muted">For guarantors only. Keep spouse details to name, contact and whether consent was signed. Never enter SSNs.</div>` +
+    S('guaranty','Guaranty type',[['','Not a guarantor'],['personal','Personal'],['corporate','Corporate']],p.guaranty||'') + F('spouseName','Spouse name (personal guaranty)',p.spouseName||'') +
+    F('spouseContact','Spouse contact',p.spouseContact||'') + S('spouseConsent','Spousal consent',SPOUSE_CONSENT,p.spouseConsent||'') +
+    TA('notes','Notes',p.notes||'') +
+    (pid ? `<div style="grid-column:1/-1"><button type="button" class="btn sm" onclick="removeParty('${bid}','${pid}')">Remove from this borrower</button></div>` : ''),
+    fd => {
+      if (!fd.name.trim()) return false;
+      const f = document.getElementById('dlgf'), all = n => [...f.querySelectorAll(`input[name=${n}]:checked`)].map(x=>x.value);
+      const roles = all('role'), guaranty = fd.guaranty || (roles.includes('guarantor') ? (fd.kind==='entity' ? 'corporate' : 'personal') : '');
+      if (guaranty && !roles.includes('guarantor')) roles.push('guarantor');
+      Object.assign(p, { name:fd.name.trim(), kind:fd.kind, title:fd.title, onLoan:fd.onLoan==='1', roles, loans:all('loan'), email:fd.email, phone:fd.phone, address:fd.address,
+        channel:fd.channel, emailOk:!!fd.emailOk, textOk:!!fd.textOk, guaranty, spouseName:guaranty==='personal'?fd.spouseName:'', spouseContact:guaranty==='personal'?fd.spouseContact:'',
+        spouseConsent:guaranty==='personal'?fd.spouseConsent:'', notes:fd.notes });
+      if (!pid){ p.id = uid('P'); b.people.push(p); }
+      b.people = [...b.people];   // new array so the change is saved
+      syncBillingEmail(b);
+    }, canIntake);
+}
+function removeParty(bid, pid){ const b = byId(DB.borrowers,bid); if (!confirm('Remove this person from ' + b.name + '?')) return; b.people = (b.people||[]).filter(x=>x.id!==pid); syncBillingEmail(b); save(); dlg.close(); render(); }
+// Statements are emailed to borrowers.billing_email (send-statements reads it server side). Keep it on the first billing contact who has an email.
+function syncBillingEmail(b){ const c = (b.people||[]).find(x => (x.roles||[]).includes('billing') && x.email); if (c) b.billingEmail = c.email; }
 function vBorrowers(){
   return entBanner() + `<div class="row" style="justify-content:space-between"><h2>Borrowers</h2><button class="btn pri" onclick="editBorrower()">New borrower</button></div>
   <div class="card"><table><tr><th>Name</th><th>Type</th><th>Contact</th><th class="n">Loans funded</th><th class="n">Principal out</th><th>Sessions</th></tr>
@@ -1611,8 +1665,8 @@ function newLoan(){
 function editBorrower(id){
   const b = id ? byId(DB.borrowers,id) : {name:'',type:'Business',contact:'',email:'',billingEmail:'',phone:'',address:'',notes:''};
   openDlg(id?'Edit borrower':'New borrower', F('name','Name',b.name) + S('type','Type',[['Business','Business'],['Nonprofit','Nonprofit']],b.type) + F('legalName','Legal name (as signed)',b.legalName||'') + F('entityType','Entity type and state',b.entityType||'','text','placeholder="Pennsylvania limited liability company"') + F('contact','Contact',b.contact) + F('email','Email',b.email,'email') + F('billingEmail','Billing email (statements)',b.billingEmail||'','email') + F('phone','Phone',b.phone) + F('address','Business address (street, city, ZIP)',b.address) + F('mailingAddress','Mailing address, if different',b.mailingAddress||'') + F('website','Website',b.website||'') + F('description','What the business does',b.description||'') +
-    `<label style="grid-column:1/-1">People: one per line, as Name | Role | Email or phone | Address<textarea name="people" rows="4" placeholder="${PEOPLE_ROLES}">${esc(peopleText(b.people))}</textarea></label>` + F('sources','Sources (documents these details came from)',b.sources||'') + TA('notes','Notes',b.notes),
-    fd => { if (!fd.name) return false; fd.people = parsePeople(fd.people); if (id) Object.assign(b, fd); else DB.borrowers.push({id:uid('B'), ...fd}); }, canIntake);
+    F('sources','Sources (documents these details came from)',b.sources||'') + TA('notes','Notes',b.notes),
+    fd => { if (!fd.name) return false; if (id) Object.assign(b, fd); else DB.borrowers.push({id:uid('B'), ...fd}); }, canIntake);
 }
 function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name; a.click(); }
 function exportData(){ download(`aev-portal-${TODAY}.json`, JSON.stringify(DB,null,2), 'application/json'); }
