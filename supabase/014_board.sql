@@ -6,7 +6,8 @@
 -- entity as of a date; a board member sees only the published reports for the boards they sit on.
 -- Someone on both boards gets entities {AEV,AHE} and can switch between them.
 --
--- Run after 010_roles_pipeline.sql and 013_investments.sql (uses role_in(), audit(), and replaces handle_new_user(); 013 does not touch it).
+-- Run after 010_roles_pipeline.sql (uses role_in(), audit(), and replaces handle_new_user()). Independent of 013_investments.sql.
+-- Applied to production Dec 11, 2026 (handle_new_user() there matched 010 exactly before this replaced it).
 
 begin;
 
