@@ -1,0 +1,14 @@
+# Real loan, borrower, capital and investment data must never be committed to this public repository.
+# These files live only in the project's shared files and are applied to Supabase by hand.
+supabase/002_seed.sql
+supabase/009_capital_seed.sql
+supabase/012_*.sql
+supabase/013b_*.sql
+supabase/015b_*.sql
+supabase/*_data.sql
+supabase/*seed*.sql
+*.xlsx
+*.csv
+*.pdf
+.env
+.env.*

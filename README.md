@@ -11,3 +11,11 @@ Web portal for the Alliance for Economic Vitality: loan products, borrowers, loa
 - The Supabase key in `index.html` is the publishable key, which is meant to be public; access is enforced by row level security.
 
 To add a staff member: insert their email and role (`admin`, `editor` or `viewer`) into `staff_invites`, then invite them from Supabase → Authentication → Users.
+
+## Security notes
+
+- This repository is public. Never commit real loan, borrower, capital or salary data, bank details, or any secret key. `.gitignore` blocks the known data files (`002_seed.sql`, `009`, `012`, `013b`, `015b`). Edge function secrets (`RESEND_API_KEY`, the service role key) live only in Supabase.
+- The page sets a Content-Security-Policy (meta tag; GitHub Pages cannot send headers) that limits where scripts load from and where data can be sent: this Supabase project, the Census APIs, the map tiles and jsDelivr. If you add a new outside service, add it to `connect-src` or `script-src` in `index.html`, or that feature will be blocked.
+- Third-party scripts from jsDelivr (supabase-js, Leaflet, Tesseract) are pinned to an exact version with a Subresource Integrity hash. When upgrading one, update the version and the `integrity` hash together (`curl -s URL | openssl dgst -sha384 -binary | openssl base64 -A`).
+- Signed-in users are signed out after 30 minutes without activity in any portal tab.
+- Bank or ACH instructions should not be emailed in plain text. See the security review in the project files for options.

@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://geocoding.geo.census.gov; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://scpdmtdcirsutalgcwlu.supabase.co wss://scpdmtdcirsutalgcwlu.supabase.co https://api.census.gov https://geocoding.geo.census.gov https://tigerweb.geo.census.gov https://server.arcgisonline.com https://cdn.jsdelivr.net data: blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<script>if (window.top !== window.self) { try { window.top.location = window.self.location.href; } catch (_) { document.documentElement.style.display = "none"; } }</script>
 <title>AEV Loan Portal</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiNGQkY3RUMiLz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg4IDEzLjUpIHNjYWxlKC4xMTQ1KSI+PHBhdGggZD0iTTMwOS44NTEsNDMuNzFBNjUuMDY4LDY1LjA2OCwwLDAsMSwzMjIuMDYzLDUuNzYxSDE0NC45NjlsLTMzLjcsNzUuODkzSDMyMi4wNjRBNjUuMDU4LDY1LjA1OCwwLDAsMSwzMDkuODUxLDQzLjcxWiIgZmlsbD0iIzhFQzAzRSIvPgo8cGF0aCBkPSJNMzA5Ljg1MSwxNjkuMzYyYTY1LjA4MSw2NS4wODEsMCwwLDEsMTEuNjg4LTM3LjI0Mkg4OC44NjZMNTUuOCwyMDYuNkgzMjEuNTM1QTY1LjEsNjUuMSwwLDAsMSwzMDkuODUxLDE2OS4zNjJaIiBmaWxsPSIjNEU5QTNFIi8+CjxwYXRoIGQ9Ik0zMDkuODUxLDI5NS4wMjlhNjUuMSw2NS4xLDAsMCwxLDExLjY4NC0zNy4yNDNIMzMuMDcxTDAsMzMyLjI3MUgzMjEuNTM0QTY1LjA5Miw2NS4wOTIsMCwwLDEsMzA5Ljg1MSwyOTUuMDI5WiIgZmlsbD0iIzFGNUEzNiIvPgo8Y2lyY2xlIGN4PSIzNzUuMzQ2IiBjeT0iNDMuNzA4IiByPSI0My43MDgiIGZpbGw9IiNFMEE1MjYiLz48Y2lyY2xlIGN4PSIzNzUuMzQ2IiBjeT0iMTY5LjM2MiIgcj0iNDMuNzA4IiBmaWxsPSIjRTBBNTI2Ii8+PGNpcmNsZSBjeD0iMzc1LjM0NiIgY3k9IjI5NS4wMjkiIHI9IjQzLjcwOCIgZmlsbD0iI0UwQTUyNiIvPjwvZz48bWV0YWRhdGE+PC9tZXRhZGF0YT48L3N2Zz4K">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&display=swap" rel="stylesheet">
@@ -205,14 +208,34 @@ async function sync(){
 }
 let INVSNAP = '{}', QBSNAP = '{}', PFSNAP = '{}', PRSNAP = '{}', IMSNAP = '{}';
 async function cloudStart(){
-  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js'; s.integrity = 'sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5'; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
   sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { ME = null; render(); } });
   const { data: { session } } = await sb.auth.getSession();
-  if (session) await afterSignIn(session.user); else render();
+  const idleSince = +(localStorage.getItem(IDLE_KEY) || 0);
+  if (session && idleSince && Date.now() - idleSince > IDLE_MS){ await sb.auth.signOut(); try { sessionStorage.setItem('aev-idle', '1'); } catch(_){} render(); }   // saved session from a tab closed long ago
+  else if (session) await afterSignIn(session.user); else render();
   window.addEventListener('focus', async () => { if (ME && Date.now() - LOADED_AT > 60000){ await saving; await cloudLoad(); render(); } });
+  idleSignOut();
 }
+// Sign out after 30 minutes with no activity in any portal tab (loan and borrower data on shared or unattended computers).
+const IDLE_MS = 30 * 60 * 1000, IDLE_KEY = 'aev-last-active';
+function idleSignOut(){
+  const mark = () => { try { localStorage.setItem(IDLE_KEY, String(Date.now())); } catch(_){} };
+  const check = async () => {
+    if (!ME) return false;
+    const t = +(localStorage.getItem(IDLE_KEY) || 0);
+    if (t && Date.now() - t > IDLE_MS){ await saving; await sb.auth.signOut(); try { sessionStorage.setItem('aev-idle', '1'); } catch(_){} location.hash = '#/'; location.reload(); return true; }
+    return false;
+  };
+  mark();
+  let last = 0; const bump = () => { const n = Date.now(); if (n - last > 15000){ last = n; mark(); } };
+  ['pointerdown','keydown','scroll','touchstart','mousemove'].forEach(ev => window.addEventListener(ev, bump, { passive:true }));
+  setInterval(check, 60000); window.addEventListener('focus', check);
+}
+
 async function afterSignIn(user){
+  try { sessionStorage.removeItem('aev-idle'); localStorage.setItem(IDLE_KEY, String(Date.now())); } catch(_){}
   const { data: staff } = await sb.from('staff').select('*').eq('user_id', user.id).maybeSingle();
   ME = { user, staff };
   if (/access_token=/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/');
@@ -255,7 +278,7 @@ function vLogin(){
   return loginShell(`<h3>Sign in</h3><p class="muted small" style="margin:0 0 16px">For AEV borrowers, staff, servicing partners and board members.</p><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
     <label>Email<input name="email" type="email" required autocomplete="username"></label>
     <label>Password <span class="small">(leave blank to get a sign-in link by email)</span><input name="password" type="password" autocomplete="current-password"></label>
-    <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted"></div></form>`);
+    <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted">${sessionStorage.getItem('aev-idle') ? 'You were signed out after 30 minutes without activity.' : ''}</div></form>`);
 }
 // One-time sign-in links land here first. The link is only used when the person clicks Continue,
 // so email security scanners that open links in advance can't use it up.
@@ -1420,14 +1443,14 @@ function parseAgreement(raw, products){
 }
 
 /* ---------- reading uploaded documents in the browser ---------- */
-const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); });
+const loadScript = (src, integrity) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; if (integrity){ s.integrity = integrity; s.crossOrigin = 'anonymous'; } s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); });
 async function loadPdfJs(){
   if (window._pdfjs) return window._pdfjs;
   const m = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');
   m.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
   return (window._pdfjs = m);
 }
-async function ocrWorker(progress){ if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js'); progress('Starting text recognition for scanned pages. The first time takes about 20 seconds…'); return Tesseract.createWorker('eng', 1, window.TESS_OPTS || {}); }
+async function ocrWorker(progress){ if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js', 'sha384-2BQ3U3OdKOb0Uczxqr41I9UvZkzr4V9Hv8uSzMMZAlmhsFClvdZX5wi5fDCzG+tM'); progress('Starting text recognition for scanned pages. The first time takes about 20 seconds…'); return Tesseract.createWorker('eng', 1, window.TESS_OPTS || {}); }
 async function readDocument(file, progress){
   let text = '', scanned = 0;
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)){
