@@ -1205,15 +1205,30 @@ function notifications(){
   return n;
 }
 
+// A loan counts as a borrower's loan once money has gone out. Pipeline loans (inquiry through closing) are listed separately.
+const FUNDED = new Set(['active','paidoff','default','chargedoff']);
+const isFunded = l => FUNDED.has(l.status);
+const PEOPLE_ROLES = 'Signer, guarantor, owner, contact, mortgagor…';
+const peopleText = ps => (ps||[]).map(p=>[p.name,p.role,p.contact,p.address].map(x=>x||'').join(' | ').replace(/( \| )+$/,'')).join('\n');
+const parsePeople = t => String(t||'').split('\n').map(x=>x.split('|').map(y=>y.trim())).filter(a=>a[0]).map(([name,role,contact,address])=>({name, role:role||'', contact:contact||'', address:address||''}));
+function borrowerProfileCard(b, pipe){
+  const ps = b.people||[], row = (k,v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
+  const kv = row('Legal name', b.legalName) + row('Entity', b.entityType) + row('Business address', b.address) + row('Mailing address', b.mailingAddress) + row('Website', b.website) + row('Business', b.description);
+  return `<div class="card"><h3>Borrower details</h3>${kv?`<dl class="kv">${kv}</dl>`:'<p class="small muted">No legal or entity details yet. Click Edit to add them from the loan documents.</p>'}
+    ${ps.length?`<h3 style="margin-top:14px">People</h3><table><tr><th>Name</th><th>Role</th><th>Contact</th><th>Address</th></tr>${ps.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.role)}</td><td>${esc(p.contact)}</td><td>${esc(p.address)}</td></tr>`).join('')}</table>`:''}
+    ${b.sources?`<p class="small muted" style="margin-top:10px">Sources: ${esc(b.sources)}</p>`:''}</div>
+  ${pipe.length?`<div class="card"><h3>In the pipeline (not disbursed)</h3><table>${pipe.map(l=>`<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${pill(l.status.charAt(0).toUpperCase()+l.status.slice(1),'p-mute')}</td></tr>`).join('')}</table></div>`:''}`;
+}
 function vBorrowers(){
   return `<div class="row" style="justify-content:space-between"><h2>Borrowers</h2><button class="btn pri" onclick="editBorrower()">New borrower</button></div>
-  <div class="card"><table><tr><th>Name</th><th>Type</th><th>Contact</th><th class="n">Loans</th><th class="n">Principal out</th><th>Sessions</th></tr>
-  ${DB.borrowers.map(b=>{const ls=DB.loans.filter(l=>l.borrowerId===b.id); const out=ls.filter(l=>l.status==='active').reduce((t,l)=>t+ledger(l).principal,0); const ss=DB.sessions.filter(s=>s.borrowerId===b.id).length; return `<tr class="click" onclick="location.hash='#/borrowers/${b.id}'"><td><b>${esc(b.name)}</b></td><td>${esc(b.type)}</td><td>${esc(b.contact)}</td><td class="n">${ls.length}</td><td class="n">${$0(out)}</td><td>${ss?ss:pill('None','p-warn')}</td></tr>`}).join('')}</table></div>`;
+  <div class="card"><table><tr><th>Name</th><th>Type</th><th>Contact</th><th class="n">Loans funded</th><th class="n">Principal out</th><th>Sessions</th></tr>
+  ${DB.borrowers.map(b=>{const all=DB.loans.filter(l=>l.borrowerId===b.id), ls=all.filter(isFunded), pipe=all.length-ls.length; const out=ls.filter(l=>l.status==='active').reduce((t,l)=>t+ledger(l).principal,0); const ss=DB.sessions.filter(s=>s.borrowerId===b.id).length; return `<tr class="click" onclick="location.hash='#/borrowers/${b.id}'"><td><b>${esc(b.name)}</b>${b.legalName&&b.legalName!==b.name?`<div class="small muted">${esc(b.legalName)}</div>`:''}</td><td>${esc(b.type)}</td><td>${esc(b.contact)}</td><td class="n">${ls.length}${pipe?`<div class="small muted">${pipe} in pipeline</div>`:''}</td><td class="n">${$0(out)}</td><td>${ss?ss:pill('None','p-warn')}</td></tr>`}).join('')}</table></div>`;
 }
 function vBorrower(id){
   const b = byId(DB.borrowers,id); if (!b) return 'Not found';
-  const ls = DB.loans.filter(l=>l.borrowerId===id);
+  const ls = DB.loans.filter(l=>l.borrowerId===id && isFunded(l)), pipe = DB.loans.filter(l=>l.borrowerId===id && !isFunded(l));
   return `<div class="small"><a href="#/borrowers">Borrowers</a> /</div><div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2><button class="btn" onclick="editBorrower('${id}')">Edit</button></div>
+  ${borrowerProfileCard(b, pipe)}
   <div class="grid g2"><div class="card"><dl class="kv"><dt>Type</dt><dd>${esc(b.type)}</dd><dt>Contact</dt><dd>${esc(b.contact)||'—'}</dd><dt>Email</dt><dd>${esc(b.email)||'—'}</dd><dt>Billing email</dt><dd>${esc(b.billingEmail||b.email)||'<span class="muted">none (statements cannot be emailed)</span>'}</dd><dt>Phone</dt><dd>${esc(b.phone)||'—'}</dd><dt>Address</dt><dd>${esc(b.address)}</dd><dt>Notes</dt><dd>${esc(b.notes)}</dd></dl></div>
   <div class="card"><h3>Loans</h3><table>${ls.map(l=>{const g=ledger(l);return `<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${loanHealth(l,g)}</td></tr>`}).join('')}</table></div></div>
   ${typeof impactBorrowerCard==='function'?impactBorrowerCard(id):''}
@@ -1548,8 +1563,9 @@ function newLoan(){
 }
 function editBorrower(id){
   const b = id ? byId(DB.borrowers,id) : {name:'',type:'Business',contact:'',email:'',billingEmail:'',phone:'',address:'',notes:''};
-  openDlg(id?'Edit borrower':'New borrower', F('name','Name',b.name) + S('type','Type',[['Business','Business'],['Nonprofit','Nonprofit']],b.type) + F('contact','Contact',b.contact) + F('email','Email',b.email,'email') + F('billingEmail','Billing email (statements)',b.billingEmail||'','email') + F('phone','Phone',b.phone) + F('address','Address',b.address) + TA('notes','Notes',b.notes),
-    fd => { if (!fd.name) return false; if (id) Object.assign(b, fd); else DB.borrowers.push({id:uid('B'), ...fd}); }, canIntake);
+  openDlg(id?'Edit borrower':'New borrower', F('name','Name',b.name) + S('type','Type',[['Business','Business'],['Nonprofit','Nonprofit']],b.type) + F('legalName','Legal name (as signed)',b.legalName||'') + F('entityType','Entity type and state',b.entityType||'','text','placeholder="Pennsylvania limited liability company"') + F('contact','Contact',b.contact) + F('email','Email',b.email,'email') + F('billingEmail','Billing email (statements)',b.billingEmail||'','email') + F('phone','Phone',b.phone) + F('address','Business address (street, city, ZIP)',b.address) + F('mailingAddress','Mailing address, if different',b.mailingAddress||'') + F('website','Website',b.website||'') + F('description','What the business does',b.description||'') +
+    `<label style="grid-column:1/-1">People: one per line, as Name | Role | Email or phone | Address<textarea name="people" rows="4" placeholder="${PEOPLE_ROLES}">${esc(peopleText(b.people))}</textarea></label>` + F('sources','Sources (documents these details came from)',b.sources||'') + TA('notes','Notes',b.notes),
+    fd => { if (!fd.name) return false; fd.people = parsePeople(fd.people); if (id) Object.assign(b, fd); else DB.borrowers.push({id:uid('B'), ...fd}); }, canIntake);
 }
 function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name; a.click(); }
 function exportData(){ download(`aev-portal-${TODAY}.json`, JSON.stringify(DB,null,2), 'application/json'); }
