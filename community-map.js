@@ -255,11 +255,11 @@ window.vMap = function(){
   <div class="cm"><div><div id="cm-map" class="cm-map"></div></div><div class="cm-side" id="cm-side"><div class="card muted">Loading map…</div></div></div>`;
 };
 
-async function loadScriptOnce(src){ if (document.querySelector(`script[src="${src}"]`)) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
+async function loadScriptOnce(src, integrity){ if (document.querySelector(`script[src="${src}"]`)) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; if (integrity){ s.integrity = integrity; s.crossOrigin = 'anonymous'; } s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
 async function leaflet(){
   if (window.L && L.map) return;
-  if (!document.querySelector('link[data-cm]')){ const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'; l.dataset.cm = 1; document.head.appendChild(l); }
-  await loadScriptOnce('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js');
+  if (!document.querySelector('link[data-cm]')){ const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'; l.integrity = 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H'; l.crossOrigin = 'anonymous'; l.dataset.cm = 1; document.head.appendChild(l); }
+  await loadScriptOnce('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', 'sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH');
 }
 
 async function mount(){
