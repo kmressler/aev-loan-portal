@@ -468,14 +468,16 @@ function loansCard(){
   const tot = a => a.reduce((t,x) => t + (x.l.amount||0), 0);
   const share = known.length ? `<p class="small"><b>${money(tot(inTM))} of ${money(tot(known))}</b> (${tot(known) ? Math.round(100 * tot(inTM) / tot(known)) : 0}%) of located active and pipeline loans sit in tracts that screen as CDFI investment areas. The CDFI Fund looks for at least 60% of financing in the target market.</p>` : '';
   const rows = pts.map(x => {
-    const st = x.g ? (x.g.tract ? `Tract ${e(x.g.tract.slice(5))}` : 'Placed') : x.b.address ? 'Not located' : 'No address';
-    const btn = !editor() ? '' : `${x.b.address ? `<button class="btn sm" onclick="CM.locate('${e(x.b.id)}')">${x.g ? 'Redo' : 'Locate'}</button>` : ''}<button class="btn sm" onclick="CM.place('${e(x.b.id)}')">Place</button>`;
-    return `<tr><td><a href="#/loans/${e(x.l.id)}">${e(x.b.name)}</a><div class="small muted">${e(x.l.ref)} · ${e(money(x.l.amount))}</div></td><td class="small">${st}</td><td class="row" style="gap:4px;flex-wrap:nowrap">${btn}</td></tr>`;
+    const street = hasStreet(x.b.address), m = CM.rowMsg[x.b.id];
+    const st = x.g ? (x.g.tract ? `Tract ${e(x.g.tract.slice(5))}${x.g.manual ? ' (placed)' : ''}` : 'Placed') : !x.b.address ? '<span class="pill p-warn">No address</span>' : !street ? '<span class="pill p-warn">Needs street address</span>' : 'Not located';
+    const btn = !editor() ? '' : `${street ? `<button class="btn sm" onclick="CM.locate('${e(x.b.id)}')">${x.g ? 'Redo' : 'Locate'}</button>` : `<button class="btn sm" onclick="editBorrower('${e(x.b.id)}')">Add address</button>`}<button class="btn sm" onclick="CM.place('${e(x.b.id)}')">Place</button>`;
+    return `<tr><td><a href="#/loans/${e(x.l.id)}">${e(x.b.name)}</a><div class="small muted">${e(x.l.ref)} · ${e(money(x.l.amount))}</div><div class="small muted">${e(x.b.address || 'No address on file')}</div>${m ? `<div class="small" style="color:${m.bad ? 'var(--bad)' : 'var(--ok)'}">${e(m.text)}</div>` : ''}</td><td class="small">${st}</td><td class="row" style="gap:4px;flex-wrap:nowrap">${btn}</td></tr>`;
   }).join('');
-  const missing = pts.filter(x => !x.g && x.b.address).length;
+  const missing = new Set(pts.filter(x => !x.g && hasStreet(x.b.address)).map(x => x.b.id)).size;
+  const noStreet = new Set(pts.filter(x => !x.g && !hasStreet(x.b.address)).map(x => x.b.id)).size;
   return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">AEV loans on the map</h3>${editor() && missing ? `<button class="btn sm pri" onclick="CM.locateAll()">Locate ${missing}</button>` : ''}</div>
-    ${CM.placing ? `<div class="flag">Click the map where ${e(((DB.borrowers||[]).find(x => x.id === CM.placing)||{}).name)} is located. <a href="#" onclick="CM.placing=null;CM.paint();return false">Cancel</a></div>` : ''}
-    ${share}<table class="cm-t">${rows}</table>
+    ${CM.placing ? `<div class="flag">Click the map where ${e(((DB.borrowers||[]).find(x => x.id === CM.placing)||{}).name)} is located. <a href="#" onclick="CM.placing=null;CM.msg='';CM.map&&(CM.map.getContainer().style.cursor='');CM.paint();return false">Cancel</a></div>` : ''}
+    ${share}${noStreet ? `<p class="small">${noStreet} borrower${noStreet > 1 ? 's have' : ' has'} only a city on file, so the geocoder can't find ${noStreet > 1 ? 'them' : 'it'}. Add a street address on the borrower page, or click Place and then click the spot on the map.</p>` : ''}<table class="cm-t">${rows}</table>
     <p class="small muted" style="margin-top:6px">Locate sends the borrower's street address to the Census Bureau geocoder to find the census tract. Locations are saved in the portal database for staff only.</p></div>`;
 }
 async function geocode(addr){
@@ -489,23 +491,33 @@ async function geocode(addr){
     s.src = u + '&callback=' + cb; s.onerror = () => { done(); no(new Error('The Census geocoder could not be reached.')); }; document.head.appendChild(s);
   });
 }
+// A geocodable address needs a house number and street, not just "Coatesville, PA".
+function hasStreet(a){ a = String(a || ''); return /\d+[A-Za-z]?\s+[A-Za-z]/.test(a) && !/^\s*(p\.?\s*o\.?\s*box|box)\b/i.test(a); }
+function cleanAddr(a){ return String(a || '').replace(/[\r\n]+/g, ', ').replace(/,?\s*(suite|ste\.?|unit|apt\.?|floor|fl\.?|#)\s*[\w-]+/ig, '').replace(/\s+/g, ' ').replace(/(,\s*)+/g, ', ').trim(); }
+CM.rowMsg = {};
 CM.locate = async (bid, quiet) => {
-  const b = (DB.borrowers||[]).find(x => x.id === bid); if (!b || !b.address) return;
+  const b = (DB.borrowers||[]).find(x => x.id === bid); if (!b) return false;
+  const say = (text, bad) => { CM.rowMsg[bid] = { text, bad }; if (!quiet) paint(); };
+  if (!hasStreet(b.address)){ say(`"${b.address || 'No address'}" has no street address, so it can't be located. Add one on the borrower page, or use Place.`, true); return false; }
+  say('Locating…');
   try {
-    const r = await geocode(b.address);
-    if (!r){ if (!quiet){ CM.msg = `The Census geocoder could not match ${b.name}'s address. Use Place to put it on the map by hand.`; paint(); } return false; }
-    CM.cfg.geocodes[bid] = Object.assign({ a:b.address }, r); if (!quiet){ await saveCfg(); drawLoans(); restyle(); paint(); CM.map.setView([r.lat, r.lng], Math.max(CM.map.getZoom(), 14)); }
+    const tries = [...new Set([cleanAddr(b.address), cleanAddr(b.address).replace(/\b(\d+)\s+([NSEW])\.\s/i, '$1 $2 ')])];
+    let r = null; for (const t of tries){ r = await geocode(t); if (r) break; }
+    if (!r){ say(`The Census geocoder couldn't match "${b.address}". Check the spelling and ZIP code, or use Place.`, true); return false; }
+    CM.cfg.geocodes[bid] = Object.assign({ a:b.address }, r);
+    say(`Found: ${r.matched}${r.tract ? '' : ' (outside the census tracts loaded)'}`);
+    if (!quiet){ await saveCfg(); drawLoans(); restyle(); paint(); CM.map.setView([r.lat, r.lng], Math.max(CM.map.getZoom(), 14)); }
     return true;
-  } catch(err){ CM.msg = err.message; paint(); return false; }
+  } catch(err){ say(err.message, true); return false; }
 };
 CM.locateAll = async () => {
-  const todo = loanPoints().filter(x => !x.g && x.b.address).map(x => x.b.id), ids = [...new Set(todo)]; let miss = 0;
-  for (const id of ids){ CM.msg = `Locating ${ids.indexOf(id) + 1} of ${ids.length}…`; paint(); if (!(await CM.locate(id, true))) miss++; }
-  CM.msg = miss ? `${miss} address${miss>1?'es':''} could not be matched. Use Place for those.` : ''; await saveCfg(); drawLoans(); restyle(); paint();
+  const ids = [...new Set(loanPoints().filter(x => !x.g && hasStreet(x.b.address)).map(x => x.b.id))];
+  for (const id of ids){ CM.msg = `Locating ${ids.indexOf(id) + 1} of ${ids.length}…`; paint(); await CM.locate(id, true); }
+  CM.msg = ''; await saveCfg(); drawLoans(); restyle(); paint();
 };
-CM.place = bid => { CM.placing = bid; paint(); };
+CM.place = bid => { CM.placing = bid; const b = (DB.borrowers||[]).find(x => x.id === bid) || {}; CM.msg = `Click the map where ${b.name || 'the borrower'} is located.`; if (CM.map) CM.map.getContainer().style.cursor = 'crosshair'; paint(); };
 async function placeAt(ll){
-  const bid = CM.placing; CM.placing = null;
+  const bid = CM.placing; CM.placing = null; CM.msg = ''; if (CM.map) CM.map.getContainer().style.cursor = '';
   const b = (DB.borrowers||[]).find(x => x.id === bid) || {};
   // find the tract and block group that contain the point
   let tract = '', bg = '';
@@ -514,6 +526,7 @@ async function placeAt(ll){
   if (tg){ const f = tg.features.find(inside); if (f) tract = f.properties.GEOID; }
   if (bgg){ const f = bgg.features.find(inside); if (f) bg = f.properties.GEOID; }
   CM.cfg.geocodes[bid] = { a:b.address || '', lat:ll.lat, lng:ll.lng, tract, bg, manual:true };
+  CM.rowMsg[bid] = { text: tract ? `Placed in tract ${tract.slice(5)}.` : 'Placed outside the county on screen, so no tract was recorded.' };
   await saveCfg(); drawLoans(); restyle(); paint();
 }
 function pip(pt, ring){ let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++){ const [xi, yi] = ring[i], [xj, yj] = ring[j]; if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi)) c = !c; } return c; }

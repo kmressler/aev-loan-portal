@@ -20,6 +20,10 @@ header .asof{margin-left:auto;font-size:12px;color:#e9cf7f;white-space:nowrap}
 main{max-width:1200px;margin:0 auto;padding:20px}
 h2{font-size:20px;margin:4px 0 14px}h3{font-size:15px;margin:0 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.dropzone{position:relative;transition:background .12s,border-color .12s}
+.dropzone.dragging{border:2px dashed var(--accent);background:var(--accent2)}
+.dropzone.dragging::after{content:attr(data-drop-label);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--accent);background:rgba(238,246,231,.85);border-radius:10px;pointer-events:none}
+.drophint{border:2px dashed var(--line);border-radius:8px;padding:14px;text-align:center;color:var(--muted);margin:10px 0}
 .grid{display:grid;gap:16px}.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
 .kpi .v{font-size:24px;font-weight:650;color:var(--deep)}.kpi{border-top:3px solid var(--brand)}.kpi:nth-child(2n){border-top-color:var(--gold)}.kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}.kpi .s{color:var(--muted);font-size:12px;margin-top:4px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -73,6 +77,7 @@ dialog::backdrop{background:rgba(20,30,40,.4)}
 .login .mark.logo + h2{margin-top:36px}.login.brand .side{background:linear-gradient(170deg,#1F5A36 0%,#1F5A36 40%,#2f6a2a 100%)}
 header{background:#1F5A36}header h1{display:flex;align-items:center;gap:10px;padding:8px 0}header h1 svg{height:46px;width:auto;display:block}header h1 span{border-left:1px solid rgba(233,207,127,.4);padding-left:12px;font-size:15px}
 header nav a{padding:14px 7px;font-size:13px}
+.entsw{font-size:12px;padding:2px 6px;border-radius:6px;border:1px solid #e9cf7f;background:transparent;color:#fff;margin-right:8px}.entsw option{color:#111}
 .board{display:grid;grid-template-columns:repeat(6,minmax(150px,1fr));gap:10px;overflow-x:auto}
 .board .col{background:#eef1f4;border-radius:10px;padding:8px;min-height:120px}
 .board .colh{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin:2px 4px 8px}
@@ -99,6 +104,7 @@ header nav a{padding:14px 7px;font-size:13px}
 <script src="community-map.js" defer></script>
 <script src="impact.js"></script>
 <script src="investments.js"></script>
+<script src="board.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -133,8 +139,8 @@ function seed(){ return { version:1, lenders:[], products:[], productNotes:'', b
 /* ---------- storage: local (this browser) or cloud (Supabase) ---------- */
 const CONFIG = { supabaseUrl: 'https://scpdmtdcirsutalgcwlu.supabase.co', supabaseKey: 'sb_publishable_gvS5IFfaaEVWKzFeim8VFg_g5HRjhZU' };   // filled in for the hosted version
 const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
-const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents','capital','reserve','prospects','client_notes','collection_actions','cost_items','lender_reports'].concat(window.IMPACT_TABLES||[]).concat(window.INVEST_TABLES||[]);
-const OPTIONAL_TABLES = new Set(['prospects','client_notes','collection_actions','cost_items','lender_reports'].concat(window.IMPACT_TABLES||[]).concat(window.INVEST_TABLES||[]));   // INVEST_TABLES added in 013   // added in 010; tolerate their absence
+const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents','capital','reserve','prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports'].concat(window.IMPACT_TABLES||[]).concat(window.INVEST_TABLES||[]);
+const OPTIONAL_TABLES = new Set(['prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports'].concat(window.IMPACT_TABLES||[]).concat(window.INVEST_TABLES||[]));   // INVEST_TABLES added in 013   // added in 010; tolerate their absence
 const SKIP = new Set(['created_at','updated_at','created_by']);
 const snake = k => k.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_,c) => c.toUpperCase());
@@ -142,13 +148,13 @@ const rowOut = o => { const r = {}; for (const [k,v] of Object.entries(o)) if (v
 const rowIn = r => { const o = {}; for (const [k,v] of Object.entries(r)) if (!SKIP.has(k)) o[camel(k)] = v; return o; };
 let sb = null, ME = null, SNAP = {}, LOADED_AT = 0, saving = Promise.resolve();
 let NEED_PW = /type=(invite|recovery)/.test(location.hash);
-let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], documents:[], capital:[], reserve:[], prospects:[], client_notes:[], collection_actions:[], cost_items:[], lender_reports:[], productNotes:'' } : load();
+let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], documents:[], capital:[], reserve:[], prospects:[], client_notes:[], collection_actions:[], cost_items:[], lender_reports:[], board_reports:[], productNotes:'' } : load();
 DB.documents = DB.documents || []; DB.capital = DB.capital || []; DB.reserve = DB.reserve || [];
-for (const t of ['prospects','client_notes','collection_actions','cost_items','lender_reports','investments','loan_collateral']) DB[t] = DB[t] || [];
+for (const t of ['prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports','investments','loan_collateral']) DB[t] = DB[t] || [];
 if (!CLOUD) DB.salaries = DB.salaries || [];
 function load(){ try { const s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){} return seed(); }
 function save(){
-  if (ME && (ME.borrower || ME.lender)) return;
+  if (ME && (ME.borrower || ME.lender || ME.board)) return;
   if (!CLOUD){ localStorage.setItem(STORE_KEY, JSON.stringify(DB)); return; }
   saving = saving.then(sync).catch(e => { setStatus('Not saved: ' + (e.message||e), true); console.error(e); });
 }
@@ -216,7 +222,9 @@ async function afterSignIn(user){
     const { data: bp, error } = await sb.rpc('borrower_portal');
     if (!error && bp){ ME.borrower = true; for (const t of ['borrowers','loans','payments','invoices','lenders','products']) DB[t] = (bp[t]||[]).map(rowIn); DB.sessions = []; DB.documents = []; }
     else { const { data: lp, error: le } = await sb.rpc('lender_portal');
-      if (!le && lp){ ME.lender = { me:lp.me||{}, capital:(lp.capital||[]).map(rowIn), reports:(lp.reports||[]).map(rowIn), lenders:(lp.lenders||[]).map(rowIn) }; } }
+      if (!le && lp){ ME.lender = { me:lp.me||{}, capital:(lp.capital||[]).map(rowIn), reports:(lp.reports||[]).map(rowIn), lenders:(lp.lenders||[]).map(rowIn) }; }
+      else { const { data: bd, error: be } = await sb.rpc('board_portal');   // board members: published board reports for their boards only (014)
+        if (!be && bd){ ME.board = { me:bd.me||{}, reports:(bd.reports||[]).map(r => ({ ...rowIn(r), data:r.data })) }; } } }
   }
   render();
   if (NEED_PW) setPassword(true);
@@ -245,7 +253,7 @@ function loginShell(inner){
 }
 function vLogin(){
   if (ME && !ME.staff) return loginShell(`<h3>Waiting for approval</h3><p class="muted">You're signed in as ${esc(ME.user.email)}, but this account hasn't been given access to the portal yet. Ask an administrator to add you.</p><button class="btn" onclick="sb.auth.signOut()">Sign out</button>`);
-  return loginShell(`<h3>Sign in</h3><p class="muted small" style="margin:0 0 16px">For AEV borrowers, staff and servicing partners.</p><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
+  return loginShell(`<h3>Sign in</h3><p class="muted small" style="margin:0 0 16px">For AEV borrowers, staff, servicing partners and board members.</p><form class="f" style="grid-template-columns:1fr" onsubmit="return signIn(this),false">
     <label>Email<input name="email" type="email" required autocomplete="username"></label>
     <label>Password <span class="small">(leave blank to get a sign-in link by email)</span><input name="password" type="password" autocomplete="current-password"></label>
     <button class="btn pri">Sign in</button><div id="loginmsg" class="small muted"></div></form>`);
@@ -429,7 +437,7 @@ function loanHealth(l, g){
 }
 
 /* ---------- router ---------- */
-const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/investments','Investments'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/settings','Settings']];   // Impact is a tab under Management
+const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/investments','Investments'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/board','Board report'],['#/settings','Settings']];   // Impact is a tab under Management
 const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/investments','Investments'],['#/quickbooks','QuickBooks']];
 const ROUTES_COLL = [['#/collections','Collections queue'],['#/reports/aging','Aging'],['#/reports/delinquency','Delinquency'],['#/loans','Loans'],['#/borrowers','Borrowers']];
 const ROUTES_BDO = [['#/pipeline','Pipeline'],['#/pipeline/new','New intake'],['#/borrowers','Clients'],['#/products','Products'],['#/map','Community map'],['#/impact','Impact']];
@@ -440,11 +448,14 @@ function nav(){
   const h = location.hash || '#/';
   const bm = borrowerMode();
   document.getElementById('nav').innerHTML = bm ? `<a href="${bm.base}" class="on">My loans</a>${bm.preview?`<a href="#/borrowers/${bm.bid}">← Back to staff view</a>`:''}`
+    : (typeof boardMode==='function' && boardMode()) ? `<a href="${boardMode().preview?'#/board-view/'+boardMode().preview:'#/'}" class="on">Board report</a>${boardMode().preview?`<a href="#/board">← Back to staff view</a>`:''}`
     : lenderMode() ? `<a href="#/" class="on">My investment</a>${lenderMode().preview?`<a href="#/portfolio">← Back to staff view</a>`:''}`
     : (() => { const rs = routes(), cur = rs.map(([r]) => r).filter(r => r==='#/' ? (h==='#/'||h==='') : (h===r || h.startsWith(r+'/'))).sort((a,b) => b.length-a.length)[0];
         return rs.map(([r,t]) => `<a href="${r}" class="${r===cur?'on':''}">${t}</a>`).join(''); })();
-  const nn = (bm || lenderMode() || isAcct() || hasRole('collections','bdo') || (CLOUD && !(ME&&ME.staff))) ? 0 : notifications().length;
-  document.getElementById('asof').innerHTML = (nn ? `<a href="#/" style="color:#fff;background:#b42318;border-radius:99px;padding:1px 8px;margin-right:8px">${nn} to do</a>` : '') + 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
+  const brm = typeof boardMode==='function' && boardMode();
+  const nn = (bm || brm || lenderMode() || isAcct() || hasRole('collections','bdo') || (CLOUD && !(ME&&ME.staff))) ? 0 : notifications().length;
+  const sw = (!bm && !brm && !lenderMode() && (!CLOUD || (ME&&ME.staff)) && !hasRole('bdo')) ? entSwitch() + ' ' : '';
+  document.getElementById('asof').innerHTML = sw + (nn ? `<a href="#/" style="color:#fff;background:#b42318;border-radius:99px;padding:1px 8px;margin-right:8px">${nn} to do</a>` : '') + 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
 }
 function render(){
   TODAY = todayISO(); nav();
@@ -454,6 +465,8 @@ function render(){
   const bm = borrowerMode();
   if (bm){ document.body.classList.remove('auth'); try { app.innerHTML = bm.preview ? asBorrower(bm.bid, () => vBorrowerPortal(bm, h.slice(bm.skip))) : vBorrowerPortal(bm, h); } catch(e){ app.innerHTML = `<div class="card"><b>Something went wrong.</b><pre>${esc(e.stack)}</pre></div>`; console.error(e); } window.scrollTo(0,0); return; }
   if ((location.hash||'').startsWith('#/accept')){ document.body.classList.add('auth'); app.innerHTML = vAccept(); return; }
+  const brm = typeof boardMode==='function' && boardMode();
+  if (brm){ document.body.classList.remove('auth'); try { app.innerHTML = vBoardPortal(brm); } catch(e){ app.innerHTML = `<div class="card"><b>Something went wrong.</b><pre>${esc(e.stack)}</pre></div>`; console.error(e); } window.scrollTo(0,0); return; }
   const lm = lenderMode();
   if (lm){ document.body.classList.remove('auth'); try { app.innerHTML = vLenderPortal(lm.data, lm.preview); } catch(e){ app.innerHTML = `<div class="card"><b>Something went wrong.</b><pre>${esc(e.stack)}</pre></div>`; console.error(e); } window.scrollTo(0,0); return; }
   const authView = CLOUD && !(ME && ME.staff) || h[0]==='login-preview';
@@ -465,6 +478,7 @@ function render(){
     app.innerHTML = banner + (allow && !allow.includes(v) ? '<p>This page is not part of your role. Use the menu above.</p>' :
       v==='' ? (isAcct() ? vRecon() : hasRole('collections') ? vCollections() : hasRole('bdo') ? vPipeline() : vDash()) :
       v==='pipeline' ? (h[1]==='new' ? vIntake() : h[1] && h[2]==='edit' ? vIntake(h[1]) : h[1] ? vProspect(h[1]) : vPipeline()) :
+      v==='board' ? (typeof vBoard === 'function' ? vBoard() : '<p class="muted">Loading…</p>') :
       v==='collections' ? vCollections() :
       v==='reports' ? vReports(h) :
       v==='management' ? (hasRole('admin','manager','editor','viewer') ? vManagement(h) : '<p>Not available for your role.</p>') :
@@ -636,14 +650,14 @@ function vDash(){
 }
 
 function vLoans(){
-  const rows = DB.loans.map(l => { const g = ledger(l); return `<tr class="click" onclick="location.hash='#/loans/${l.id}'">
+  const rows = DB.loans.filter(inEntNow).map(l => { const g = ledger(l); return `<tr class="click" onclick="location.hash='#/loans/${l.id}'">
     <td><b>${esc(borrower(l.borrowerId).name)}</b><div class="small muted">${esc(l.ref)}</div></td>
     <td>${esc(product(l.productId)?.name || '—')}</td>
     <td>${lenderPill(l.lender)}<div style="margin-top:3px">${pill(...ASSIGN[l.assignment])}</div></td>
     <td class="n">${$0(l.amount)}</td><td class="n">${l.status==='active'?$(g.principal):'—'}</td>
     <td class="n">${l.rate!=null?l.rate+'%':'—'}</td><td>${fmtD(l.maturity)}</td>
     <td>${loanHealth(l,g)}</td><td>${g.next?fmtD(g.next.due)+'<div class="small muted">'+$(g.next.open)+'</div>':'—'}</td></tr>`; }).join('');
-  return `<div class="row" style="justify-content:space-between"><h2>Loans</h2><div class="row" style="${canEdit()?'':'display:none'}"><a class="btn pri" href="#/upload">New loan from agreement</a><button class="btn" onclick="newLoan()">New loan (blank)</button></div></div>
+  return entBanner() + `<div class="row" style="justify-content:space-between"><h2>Loans</h2><div class="row" style="${canEdit()?'':'display:none'}"><a class="btn pri" href="#/upload">New loan from agreement</a><button class="btn" onclick="newLoan()">New loan (blank)</button></div></div>
   <div class="card"><table><tr><th>Borrower</th><th>Product</th><th>Lender of record</th><th class="n">Amount</th><th class="n">Principal out</th><th class="n">Rate</th><th>Maturity</th><th>Status</th><th>Next due</th></tr>${rows}</table></div>`;
 }
 
@@ -718,7 +732,7 @@ function vLoan(id, tab){
   if (tab==='impact') body = typeof impactLoanTab==='function' ? impactLoanTab(l) : '';
   if (tab==='documents'){
     const ds = DB.documents.filter(d => d.loanId === id).sort((a,b) => String(b.uploadedAt||'').localeCompare(String(a.uploadedAt||'')));
-    body = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Documents</h3><label class="btn pri">Upload document<input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" style="display:none" onchange="attachDoc('${id}', this.files[0])"></label></div>
+    body = `<div class="card${canEdit()?' dropzone':''}"${canEdit()?` data-drop="attachDoc" data-drop-arg="${id}" data-drop-label="Drop files to upload"`:''}><div class="row" style="justify-content:space-between"><h3>Documents</h3>${canEdit()?`<label class="btn pri">Upload documents<input type="file" multiple accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" style="display:none" onchange="attachDoc('${id}', this.files)"></label>`:''}</div>${canEdit()?'<p class="small muted" style="margin:4px 0 10px">Drag and drop one or more files anywhere on this card, or use the button.</p>':''}
       <table><tr><th>Name</th><th>Kind</th><th>Status</th><th>Uploaded</th><th class="n">Size</th><th></th></tr>
       ${ds.map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.kind||'')}</td><td>${d.status?pill(DOCSTATUS[d.status]||d.status, d.status==='executed'?'p-ok':d.status==='draft'?'p-warn':'p-mute'):''}</td><td>${d.uploadedAt?fmtD(String(d.uploadedAt).slice(0,10)):'—'}</td><td class="n">${d.size?Math.round(d.size/1024).toLocaleString()+' KB':''}</td><td class="row">${CLOUD?`<button class="btn sm" onclick="openDoc('${d.id}')">Open</button>`:''}${d.extracted?`<button class="btn sm" onclick="showExtract('${d.id}')">What was read</button>`:''}</td></tr>`).join('') || '<tr><td colspan=6 class="muted">No documents yet.</td></tr>'}
       </table>${CLOUD?'':'<p class="small muted">This local copy keeps only the document name. Files are stored once the portal is used online.</p>'}</div>`;
@@ -733,9 +747,9 @@ function sessionsTable(ss){
 }
 
 function vPayments(){
-  const ps = DB.payments.slice().sort((a,b)=>T(b.date)-T(a.date));
+  const ps = DB.payments.filter(p => { const l = byId(DB.loans,p.loanId); return l && (ENT==='all' || booksOn(l, p.date)===ENT); }).sort((a,b)=>T(b.date)-T(a.date));
   const tot = lid => ps.filter(p=>byId(DB.loans,p.loanId)?.lender===lid).reduce((t,p)=>t+p.amount,0);
-  return `<div class="row" style="justify-content:space-between"><h2>Payments</h2><button class="btn pri" onclick="recordPayment()">Record payment</button></div>
+  return entBanner() + `<div class="row" style="justify-content:space-between"><h2>Payments</h2><button class="btn pri" onclick="recordPayment()">Record payment</button></div>
   <div class="grid g4"><div class="card kpi"><div class="l">Received for AEV loans</div><div class="v">${$(tot('AEV'))}</div></div><div class="card kpi"><div class="l">Received for AHE loans</div><div class="v">${$(tot('AHE'))}</div></div></div>
   <div class="card"><table><tr><th>Date</th><th>Borrower / loan</th><th>Lender of record</th><th class="n">Amount</th><th>Method</th><th>Note</th></tr>
   ${ps.map(p=>{const l=byId(DB.loans,p.loanId); return `<tr class="click" onclick="location.hash='#/loans/${l.id}/payments'"><td>${fmtD(p.date)}${p.estimated?' <span class="pill p-warn">assumed</span>':''}</td><td>${esc(borrower(l.borrowerId).name)}<div class="small muted">${esc(l.ref)}</div></td><td>${lenderPill(l.lender)}</td><td class="n">${$(p.amount)}</td><td>${esc(p.method)}</td><td class="small">${esc(p.note)}</td></tr>`}).join('')}</table></div>`;
@@ -784,7 +798,7 @@ function vRecon(month){
   const rec = lid => sum(D.pays.filter(x => x.books===lid), x => x.p.amount);
   const uncleared = D.pays.filter(x => !x.p.clearedDate).length, unexported = D.pays.filter(x => !x.p.qbExported).length;
   const dueM = D.due.filter(x => T(x.r.due) >= T(D.a)), past = D.due.filter(x => x.r.open > 0 && T(x.r.due) < T(TODAY));
-  const tab = lid => `<a href="#" class="${RECON_L===lid?'on':''}" onclick="RECON_L='${lid}';render();return false">${lid==='all'?'Both lenders':lid+' books'}</a>`;
+  const tab = lid => `<a href="#" class="${RECON_L===lid?'on':''}" onclick="setEnt('${lid}');return false">${lid==='all'?'Both lenders':lid+' books'}</a>`;
   const books = ['AEV','AHE'].filter(k => RECON_L==='all' || RECON_L===k);
   return `<div class="row" style="justify-content:space-between"><h2>Reconciliation · ${new Date(T(D.a)).toLocaleDateString('en-US',{timeZone:'UTC',month:'long',year:'numeric'})}</h2>
     <div class="row"><a class="btn" href="#/recon/${monthAdd(month,-1)}">← ${monthAdd(month,-1)}</a>${month!==TODAY.slice(0,7)?`<a class="btn" href="#/recon">This month</a>`:''}<a class="btn" href="#/recon/${monthAdd(month,1)}">${monthAdd(month,1)} →</a></div></div>
@@ -948,7 +962,7 @@ function portData(ent){
 const pct = (v, d=2) => (isFinite(v) ? v : 0).toFixed(d) + '%';
 function vPortfolio(){
   const ent = PORT_E, D = portData(ent), ed = canEdit(), P = PORT();
-  const tab = e => `<a href="#" class="${ent===e?'on':''}" onclick="PORT_E='${e}';render();return false">${e==='all'?'Combined (for reference)':e==='AEV'?'AEV':'AHE Catalytic Fund'}</a>`;
+  const tab = e => `<a href="#" class="${ent===e?'on':''}" onclick="setEnt('${e}');return false">${e==='all'?'Combined (for reference)':e==='AEV'?'AEV':'AHE Catalytic Fund'}</a>`;
   const kpi = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v" ${c?`style="color:${c}"`:''}>${v}</div><div class="s">${s||''}</div></div>`;
   const spread = D.wRate - D.cost, cov = D.out ? D.reserve / D.out * 100 : 0;
   const guess = D.caps.filter(x=>x.c.estimated).length;
@@ -1228,9 +1242,9 @@ function notifications(){
 }
 
 function vBorrowers(){
-  return `<div class="row" style="justify-content:space-between"><h2>Borrowers</h2><button class="btn pri" onclick="editBorrower()">New borrower</button></div>
+  return entBanner() + `<div class="row" style="justify-content:space-between"><h2>Borrowers</h2><button class="btn pri" onclick="editBorrower()">New borrower</button></div>
   <div class="card"><table><tr><th>Name</th><th>Type</th><th>Contact</th><th class="n">Loans</th><th class="n">Principal out</th><th>Sessions</th></tr>
-  ${DB.borrowers.map(b=>{const ls=DB.loans.filter(l=>l.borrowerId===b.id); const out=ls.filter(l=>l.status==='active').reduce((t,l)=>t+ledger(l).principal,0); const ss=DB.sessions.filter(s=>s.borrowerId===b.id).length; return `<tr class="click" onclick="location.hash='#/borrowers/${b.id}'"><td><b>${esc(b.name)}</b></td><td>${esc(b.type)}</td><td>${esc(b.contact)}</td><td class="n">${ls.length}</td><td class="n">${$0(out)}</td><td>${ss?ss:pill('None','p-warn')}</td></tr>`}).join('')}</table></div>`;
+  ${DB.borrowers.filter(b => ENT==='all' || DB.loans.some(l => l.borrowerId===b.id && inEntNow(l)) || !DB.loans.some(l => l.borrowerId===b.id)).map(b=>{const ls=DB.loans.filter(l=>l.borrowerId===b.id && inEntNow(l)); const out=ls.filter(l=>l.status==='active').reduce((t,l)=>t+ledger(l).principal,0); const ss=DB.sessions.filter(s=>s.borrowerId===b.id).length; return `<tr class="click" onclick="location.hash='#/borrowers/${b.id}'"><td><b>${esc(b.name)}</b></td><td>${esc(b.type)}</td><td>${esc(b.contact)}</td><td class="n">${ls.length}</td><td class="n">${$0(out)}</td><td>${ss?ss:pill('None','p-warn')}</td></tr>`}).join('')}</table></div>`;
 }
 function vBorrower(id){
   const b = byId(DB.borrowers,id); if (!b) return 'Not found';
@@ -1400,8 +1414,8 @@ async function startUpload(file){
 function vUpload(){
   if (!canEdit()) return '<p>Your account can view but not add loans.</p>';
   const head = `<div class="small"><a href="#/loans">Loans</a> /</div><h2>New loan from agreement</h2>`;
-  if (!UP) return head + `<div class="card"><p>Upload the signed loan agreement (PDF, including scanned PDFs, or a photo). The portal reads it in your browser, fills in the borrower and loan terms for you to check, and saves the document with the loan. Nothing is saved until you confirm.</p>
-    <label class="btn pri">Choose agreement<input type="file" accept=".pdf,image/*" style="display:none" onchange="startUpload(this.files[0])"></label></div>`;
+  if (!UP) return head + `<div class="card dropzone" data-drop="startUpload" data-drop-label="Drop the agreement to read it"><p>Upload the signed loan agreement (PDF, including scanned PDFs, or a photo). The portal reads it in your browser, fills in the borrower and loan terms for you to check, and saves the document with the loan. Nothing is saved until you confirm.</p>
+    <div class="drophint">Drag and drop the agreement here, or</div><label class="btn pri">Choose agreement<input type="file" accept=".pdf,image/*" style="display:none" onchange="startUpload(this.files[0])"></label></div>`;
   if (UP.busy) return head + `<div class="card"><p><b>${esc(UP.file.name)}</b></p><p id="upmsg" class="muted">${esc(UP.msg)}</p></div>`;
   if (UP.error) return head + `<div class="card"><div class="flag policy">${esc(UP.error)}</div><button class="btn" onclick="UP=null;render()">Try another file</button></div>`;
   const p = UP.parsed, f = p.found || {};
@@ -1471,13 +1485,46 @@ async function attachUploadTo(loanId){ if (!canEdit()) return;
   try { const l = byId(DB.loans, loanId), ex = { ...UP.parsed }; delete ex.found; await storeFile(UP.file, loanId, l.borrowerId, 'agreement', ex, UP.text); save(); await saving; UP = null; location.hash = '#/loans/' + loanId + '/documents'; }
   catch(e){ alert('Could not save: ' + (e.message||e)); }
 }
-async function attachDoc(loanId, file){
-  if (!file || !canEdit()) return;
-  const kind = prompt('What is this document? (agreement, note, security, guaranty, statement, other)', 'other') || 'other';
+async function attachDoc(loanId, files){
+  if (!canEdit()) return;
+  files = files instanceof File ? [files] : Array.from(files || []);
+  if (!files.length) return;
+  const label = files.length === 1 ? 'What is this document?' : 'What are these ' + files.length + ' documents?';
+  const kind = prompt(label + ' (agreement, note, security, guaranty, statement, other)', 'other');
+  if (kind === null) return;
   const st = (prompt('Executed, draft or reference?', 'executed') || '').toLowerCase();
-  try { const l = byId(DB.loans, loanId), d = await storeFile(file, loanId, l.borrowerId, kind.toLowerCase(), null, null); if (DOCSTATUS[st]) d.status = st; save(); render(); }
-  catch(e){ alert('Upload failed: ' + (e.message||e)); }
+  const l = byId(DB.loans, loanId), failed = [];
+  for (const file of files){
+    try { const d = await storeFile(file, loanId, l.borrowerId, (kind || 'other').trim().toLowerCase() || 'other', null, null); if (DOCSTATUS[st]) d.status = st; }
+    catch(e){ console.error(e); failed.push(file.name + ': ' + (e.message||e)); }
+  }
+  save(); render();
+  if (failed.length) alert('Upload failed for ' + failed.length + ' of ' + files.length + ' file(s):\n' + failed.join('\n'));
 }
+/* Drag and drop: any element with data-drop="<function name>" (and optional data-drop-arg) accepts dropped files.
+   Handlers get (arg, FileList) when data-drop-arg is set, otherwise (firstFile). */
+(function(){
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  const zoneOf = e => e.target && e.target.closest ? e.target.closest('[data-drop]') : null;
+  let current = null;
+  const clear = () => { if (current){ current.classList.remove('dragging'); current = null; } };
+  document.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();                       // also stops the browser opening a file dropped elsewhere
+    const z = zoneOf(e);
+    e.dataTransfer.dropEffect = z ? 'copy' : 'none';
+    if (z !== current){ clear(); if (z){ z.classList.add('dragging'); current = z; } }
+  });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget || !document.documentElement.contains(e.relatedTarget)) clear(); else if (current && !current.contains(e.relatedTarget)) clear(); });
+  document.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); clear();
+    const z = zoneOf(e), files = e.dataTransfer.files;
+    if (!z || !files || !files.length) return;
+    const fn = window[z.dataset.drop]; if (typeof fn !== 'function') return;
+    if (z.dataset.dropArg !== undefined) fn(z.dataset.dropArg, files); else fn(files[0]);
+  });
+})();
 async function openDoc(id){
   const d = byId(DB.documents, id); const { data, error } = await sb.storage.from('loan-docs').createSignedUrl(d.path, 120);
   if (error){ alert(error.message); return; } window.open(data.signedUrl, '_blank', 'noopener');
@@ -1636,7 +1683,7 @@ function rptControls(){
   const opts = [['', 'Today']].concat(monthEnds(12).map(d => [d, 'Month end ' + fmtD(d)]));
   return `<div class="row noprint" style="margin-bottom:12px">
     <label class="small muted">As of <select onchange="RPT.date=this.value;render()">${opts.map(([v,t]) => `<option value="${v}" ${v===RPT.date?'selected':''}>${t}</option>`).join('')}</select></label>
-    <label class="small muted">Books <select onchange="RPT.books=this.value;render()">${[['all','AEV and AHE'],['AEV','AEV'],['AHE','AHE']].map(([v,t]) => `<option value="${v}" ${v===RPT.books?'selected':''}>${t}</option>`).join('')}</select></label>
+    <label class="small muted">Books <select onchange="setEnt(this.value)">${[['all','AEV and AHE'],['AEV','AEV'],['AHE','AHE']].map(([v,t]) => `<option value="${v}" ${v===RPT.books?'selected':''}>${t}</option>`).join('')}</select></label>
     <button class="btn sm" onclick="print()">Print / PDF</button></div>`;
 }
 function vReports(h){
@@ -1861,7 +1908,7 @@ function vIntake(id){
     ${F('years','Years in business',I.years||'','number','min="0" step="0.5"')}${F('ft','Employees, full time',I.ft||'','number','min="0"')}${F('pt','Employees, part time',I.pt||'','number','min="0"')}${F('revenue','Annual revenue ($)',I.revenue||'')}
     ${F('owners','Owner(s)',I.owners||'')}</div></div>
   <div class="card"><h3>Request</h3><div class="f">
-    ${S('productId','Product',[['','Not sure yet'],...DB.products.map(x=>[x.id,x.name])],p.productId||'')}${F('amount','Amount requested ($)',p.amount?(p.amount/100).toFixed(2):'')}
+    ${S('productId','Product',[['','Not sure yet'],...DB.products.map(x=>[x.id,x.name])],p.productId||'')}${S('entity','Books (which organization would lend)',[['AEV','AEV'],['AHE','AHE Catalytic Fund']],I.entity||'AEV')}${F('amount','Amount requested ($)',p.amount?(p.amount/100).toFixed(2):'')}
     ${F('purpose','Purpose (short)',p.purpose||'')}${F('collateral','Collateral available',I.collateral||'')}
     <label style="grid-column:1/-1">Use of funds<textarea name="useOfFunds">${esc(I.useOfFunds||'')}</textarea></label></div></div>
   <div class="card"><h3>Readiness and help wanted</h3><div class="f">
@@ -1882,7 +1929,7 @@ function saveIntake(id){
   const f = document.getElementById('intake'), fd = Object.fromEntries(new FormData(f));
   const p = id ? byId(DB.prospects, id) : { id:uid('PR'), createdAt:new Date().toISOString() };
   const intake = { ...(p.intake||{}), structure:fd.structure, bizStage:fd.bizStage, years:fd.years, ft:fd.ft, pt:fd.pt, revenue:fd.revenue, owners:fd.owners, collateral:fd.collateral,
-    useOfFunds:fd.useOfFunds, hasPlan:!!fd.hasPlan, hasFin:!!fd.hasFin, hasBank:!!fd.hasBank, hasTax:!!fd.hasTax, ta:TA_NEEDS.filter(t => fd['ta_'+t]), notes:fd.notes };
+    useOfFunds:fd.useOfFunds, hasPlan:!!fd.hasPlan, hasFin:!!fd.hasFin, hasBank:!!fd.hasBank, hasTax:!!fd.hasTax, ta:TA_NEEDS.filter(t => fd['ta_'+t]), notes:fd.notes, entity:fd.entity==='AHE'?'AHE':'AEV' };
   if (typeof readImpactIntake === 'function'){ try { intake.impact = readImpactIntake(f); } catch(e){ console.error(e); } }
   const owner = fd.owner || null, own = (DB.staffList||[]).find(s => s.userId===owner);
   Object.assign(p, { name:fd.name.trim(), contact:fd.contact, phone:fd.phone, email:fd.email, address:fd.address, sector:fd.sector||null, productId:fd.productId||null,
@@ -2049,6 +2096,16 @@ const COSTCAT = { occupancy:'Rent and occupancy', technology:'Technology and sof
 const yearShare = (s, e, yr) => { const a = T(yr+'-01-01'), b = T(yr+'-12-31'), x = Math.max(a, s ? T(s) : a), y = Math.min(b, e ? T(e) : b); return y < x ? 0 : (Math.round((y-x)/864e5)+1) / (Math.round((b-a)/864e5)+1); };
 const inEnt = (ent, e) => ent==='all' || e===ent;
 let MG = { ent:'AEV', yr:null, showSal:false };
+/* ---------- books switch: AEV and AHE are legally separate; staff work across both ---------- */
+// One header switch drives every page's books filter (Portfolio, Management, Reports, Accounting, Loans, Payments, Borrowers, Board report).
+let ENT = sessionStorage.getItem('aev_ent') || 'all';
+const ENT_NAME = { all:'AEV and AHE', AEV:'AEV', AHE:'AHE Catalytic Fund' };
+const inEntNow = l => ENT==='all' || booksOn(l, TODAY)===ENT;
+function applyEnt(){ PORT_E = ENT; MG.ent = ENT; RPT.books = ENT; RECON_L = ENT; if (ENT!=='all' && typeof BOARD!=='undefined') BOARD.ent = ENT; }
+function setEnt(e){ ENT = ['AEV','AHE'].includes(e) ? e : 'all'; sessionStorage.setItem('aev_ent', ENT); applyEnt(); render(); }
+const entSwitch = () => `<select class="entsw" title="Which books to show" onchange="setEnt(this.value)">${['all','AEV','AHE'].map(e => `<option value="${e}" ${ENT===e?'selected':''}>${e==='all'?'Books: AEV and AHE':'Books: '+ENT_NAME[e]}</option>`).join('')}</select>`;
+const entBanner = () => ENT==='all' ? '' : `<div class="banner noprint">Showing <b>${ENT_NAME[ENT]}</b> books only. <a href="#" onclick="setEnt('all');return false">Show both</a></div>`;
+applyEnt();
 function salTotals(ent, yr){ // individual rows when the user may see them, otherwise the server's totals
   if (DB.salaries){ const rs = DB.salaries.filter(s => inEnt(ent, s.entity));
     const sh = s => yearShare(s.startDate, s.endDate, yr), ld = s => s.annual * (+s.fte||1) * (1 + (+s.benefitsPct||0)/100);
@@ -2098,7 +2155,7 @@ function vMgmtOverview(){
   const I = pipeItems(), open = I.filter(x => STAGES.some(([k]) => k===x.stage)), R = collRows();
   const due = open.filter(x => x.next && T(x.next) <= T(TODAY));
   const promises = R.flatMap(x => x.promises.map(a => ({ x, a, c:promiseCheck(a) })));
-  const entTab = e => `<a href="#" class="${ent===e?'on':''}" onclick="MG.ent='${e}';render();return false">${e==='all'?'AEV and AHE':e==='AEV'?'AEV':'AHE Catalytic Fund'}</a>`;
+  const entTab = e => `<a href="#" class="${ent===e?'on':''}" onclick="setEnt('${e}');return false">${e==='all'?'AEV and AHE':e==='AEV'?'AEV':'AHE Catalytic Fund'}</a>`;
   const sec = (t, href) => `<div class="row" style="justify-content:space-between;margin:18px 0 8px"><h3 style="margin:0">${t}</h3><a class="small" href="${href}">Open →</a></div>`;
   return `<div class="tabs" style="border:none;margin-bottom:6px">${entTab('AEV')}${entTab('AHE')}${entTab('all')}</div>
   ${sec('Portfolio', '#/portfolio')}<div class="grid g4">
@@ -2129,7 +2186,7 @@ function vMgmtOverview(){
 }
 function vProfitability(){
   const ent = MG.ent, yr = MG.yr || TODAY.slice(0,4), P = profit(ent, yr), R = P.rows, mg = isMgmt();
-  const entTab = e => `<a href="#" class="${ent===e?'on':''}" onclick="MG.ent='${e}';render();return false">${e==='all'?'AEV and AHE':e==='AEV'?'AEV':'AHE Catalytic Fund'}</a>`;
+  const entTab = e => `<a href="#" class="${ent===e?'on':''}" onclick="setEnt('${e}');return false">${e==='all'?'AEV and AHE':e==='AEV'?'AEV':'AHE Catalytic Fund'}</a>`;
   const yrs = [...new Set([String(+TODAY.slice(0,4)+1), TODAY.slice(0,4), String(+TODAY.slice(0,4)-1)])];
   const line = (t, k, sign, note) => `<tr><td>${t}${note?`<div class="small muted">${note}</div>`:''}</td><td class="n">${sign<0&&R[k].ytd?'−':''}${$0(R[k].ytd)}</td><td class="n">${sign<0&&R[k].full?'−':''}${$0(R[k].full)}</td></tr>`;
   const tline = (t, a, b, strong) => `<tr><th>${t}</th><th class="n" ${strong&&a<0?'style="color:var(--bad)"':''}>${$0(a)}</th><th class="n" ${strong&&b<0?'style="color:var(--bad)"':''}>${$0(b)}</th></tr>`;
