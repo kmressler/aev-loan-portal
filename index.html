@@ -20,6 +20,10 @@ header .asof{margin-left:auto;font-size:12px;color:#e9cf7f;white-space:nowrap}
 main{max-width:1200px;margin:0 auto;padding:20px}
 h2{font-size:20px;margin:4px 0 14px}h3{font-size:15px;margin:0 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.dropzone{position:relative;transition:background .12s,border-color .12s}
+.dropzone.dragging{border:2px dashed var(--accent);background:var(--accent2)}
+.dropzone.dragging::after{content:attr(data-drop-label);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--accent);background:rgba(238,246,231,.85);border-radius:10px;pointer-events:none}
+.drophint{border:2px dashed var(--line);border-radius:8px;padding:14px;text-align:center;color:var(--muted);margin:10px 0}
 .grid{display:grid;gap:16px}.g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
 .kpi .v{font-size:24px;font-weight:650;color:var(--deep)}.kpi{border-top:3px solid var(--brand)}.kpi:nth-child(2n){border-top-color:var(--gold)}.kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}.kpi .s{color:var(--muted);font-size:12px;margin-top:4px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -699,7 +703,7 @@ function vLoan(id, tab){
   if (tab==='impact') body = typeof impactLoanTab==='function' ? impactLoanTab(l) : '';
   if (tab==='documents'){
     const ds = DB.documents.filter(d => d.loanId === id).sort((a,b) => String(b.uploadedAt||'').localeCompare(String(a.uploadedAt||'')));
-    body = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Documents</h3><label class="btn pri">Upload document<input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" style="display:none" onchange="attachDoc('${id}', this.files[0])"></label></div>
+    body = `<div class="card${canEdit()?' dropzone':''}"${canEdit()?` data-drop="attachDoc" data-drop-arg="${id}" data-drop-label="Drop files to upload"`:''}><div class="row" style="justify-content:space-between"><h3>Documents</h3>${canEdit()?`<label class="btn pri">Upload documents<input type="file" multiple accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" style="display:none" onchange="attachDoc('${id}', this.files)"></label>`:''}</div>${canEdit()?'<p class="small muted" style="margin:4px 0 10px">Drag and drop one or more files anywhere on this card, or use the button.</p>':''}
       <table><tr><th>Name</th><th>Kind</th><th>Uploaded</th><th class="n">Size</th><th></th></tr>
       ${ds.map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.kind||'')}</td><td>${d.uploadedAt?fmtD(String(d.uploadedAt).slice(0,10)):'—'}</td><td class="n">${d.size?Math.round(d.size/1024).toLocaleString()+' KB':''}</td><td class="row">${CLOUD?`<button class="btn sm" onclick="openDoc('${d.id}')">Open</button>`:''}${d.extracted?`<button class="btn sm" onclick="showExtract('${d.id}')">What was read</button>`:''}</td></tr>`).join('') || '<tr><td colspan=5 class="muted">No documents yet.</td></tr>'}
       </table>${CLOUD?'':'<p class="small muted">This local copy keeps only the document name. Files are stored once the portal is used online.</p>'}</div>`;
@@ -1377,8 +1381,8 @@ async function startUpload(file){
 function vUpload(){
   if (!canEdit()) return '<p>Your account can view but not add loans.</p>';
   const head = `<div class="small"><a href="#/loans">Loans</a> /</div><h2>New loan from agreement</h2>`;
-  if (!UP) return head + `<div class="card"><p>Upload the signed loan agreement (PDF, including scanned PDFs, or a photo). The portal reads it in your browser, fills in the borrower and loan terms for you to check, and saves the document with the loan. Nothing is saved until you confirm.</p>
-    <label class="btn pri">Choose agreement<input type="file" accept=".pdf,image/*" style="display:none" onchange="startUpload(this.files[0])"></label></div>`;
+  if (!UP) return head + `<div class="card dropzone" data-drop="startUpload" data-drop-label="Drop the agreement to read it"><p>Upload the signed loan agreement (PDF, including scanned PDFs, or a photo). The portal reads it in your browser, fills in the borrower and loan terms for you to check, and saves the document with the loan. Nothing is saved until you confirm.</p>
+    <div class="drophint">Drag and drop the agreement here, or</div><label class="btn pri">Choose agreement<input type="file" accept=".pdf,image/*" style="display:none" onchange="startUpload(this.files[0])"></label></div>`;
   if (UP.busy) return head + `<div class="card"><p><b>${esc(UP.file.name)}</b></p><p id="upmsg" class="muted">${esc(UP.msg)}</p></div>`;
   if (UP.error) return head + `<div class="card"><div class="flag policy">${esc(UP.error)}</div><button class="btn" onclick="UP=null;render()">Try another file</button></div>`;
   const p = UP.parsed, f = p.found || {};
@@ -1448,12 +1452,45 @@ async function attachUploadTo(loanId){ if (!canEdit()) return;
   try { const l = byId(DB.loans, loanId), ex = { ...UP.parsed }; delete ex.found; await storeFile(UP.file, loanId, l.borrowerId, 'agreement', ex, UP.text); save(); await saving; UP = null; location.hash = '#/loans/' + loanId + '/documents'; }
   catch(e){ alert('Could not save: ' + (e.message||e)); }
 }
-async function attachDoc(loanId, file){
-  if (!file || !canEdit()) return;
-  const kind = prompt('What is this document? (agreement, note, security, guaranty, statement, other)', 'other') || 'other';
-  try { const l = byId(DB.loans, loanId); await storeFile(file, loanId, l.borrowerId, kind.toLowerCase(), null, null); save(); render(); }
-  catch(e){ alert('Upload failed: ' + (e.message||e)); }
+async function attachDoc(loanId, files){
+  if (!canEdit()) return;
+  files = files instanceof File ? [files] : Array.from(files || []);
+  if (!files.length) return;
+  const label = files.length === 1 ? 'What is this document?' : 'What are these ' + files.length + ' documents?';
+  const kind = prompt(label + ' (agreement, note, security, guaranty, statement, other)', 'other');
+  if (kind === null) return;
+  const l = byId(DB.loans, loanId), failed = [];
+  for (const file of files){
+    try { await storeFile(file, loanId, l.borrowerId, (kind || 'other').trim().toLowerCase() || 'other', null, null); }
+    catch(e){ console.error(e); failed.push(file.name + ': ' + (e.message||e)); }
+  }
+  save(); render();
+  if (failed.length) alert('Upload failed for ' + failed.length + ' of ' + files.length + ' file(s):\n' + failed.join('\n'));
 }
+/* Drag and drop: any element with data-drop="<function name>" (and optional data-drop-arg) accepts dropped files.
+   Handlers get (arg, FileList) when data-drop-arg is set, otherwise (firstFile). */
+(function(){
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  const zoneOf = e => e.target && e.target.closest ? e.target.closest('[data-drop]') : null;
+  let current = null;
+  const clear = () => { if (current){ current.classList.remove('dragging'); current = null; } };
+  document.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();                       // also stops the browser opening a file dropped elsewhere
+    const z = zoneOf(e);
+    e.dataTransfer.dropEffect = z ? 'copy' : 'none';
+    if (z !== current){ clear(); if (z){ z.classList.add('dragging'); current = z; } }
+  });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget || !document.documentElement.contains(e.relatedTarget)) clear(); else if (current && !current.contains(e.relatedTarget)) clear(); });
+  document.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); clear();
+    const z = zoneOf(e), files = e.dataTransfer.files;
+    if (!z || !files || !files.length) return;
+    const fn = window[z.dataset.drop]; if (typeof fn !== 'function') return;
+    if (z.dataset.dropArg !== undefined) fn(z.dataset.dropArg, files); else fn(files[0]);
+  });
+})();
 async function openDoc(id){
   const d = byId(DB.documents, id); const { data, error } = await sb.storage.from('loan-docs').createSignedUrl(d.path, 120);
   if (error){ alert(error.message); return; } window.open(data.signedUrl, '_blank', 'noopener');
