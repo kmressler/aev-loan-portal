@@ -1236,7 +1236,7 @@ function partyRow(p, bid){
   const g = (p.roles||[]).includes('guarantor') ? `<div class="small muted">${p.guaranty==='corporate'?'Corporate guaranty':p.guaranty==='personal'?'Personal guaranty':'Guaranty'}${p.guaranty==='personal'?` · Spouse: ${esc(p.spouseName||'not recorded')}${p.spouseContact?' ('+esc(p.spouseContact)+')':''}${p.spouseConsent?' · '+esc((SPOUSE_CONSENT.find(x=>x[0]===p.spouseConsent)||[])[1]||''):''}`:''}</div>` : '';
   const ch = [p.channel ? 'Prefers ' + (CHANNELS.find(x=>x[0]===p.channel)||[])[1].toLowerCase() : '', p.emailOk ? 'email OK' : '', p.textOk ? 'texts OK' : ''].filter(Boolean).join(' · ');
   const lns = partyLoans(p, bid);
-  return `<tr><td><b>${esc(p.name)}</b>${p.title?`<div class="small muted">${esc(p.title)}</div>`:''}</td><td>${roles}${g}${lns?`<div class="small muted">${esc(lns)}</div>`:''}</td>
+  return `<tr><td><b>${esc(p.name)}</b>${p.ownershipPct!=null?` <span class="small muted">${+p.ownershipPct}% owner</span>`:''}${p.title?`<div class="small muted">${esc(p.title)}</div>`:''}</td><td>${roles}${g}${lns?`<div class="small muted">${esc(lns)}</div>`:''}</td>
     <td class="small">${[p.email,p.phone].filter(Boolean).map(esc).join('<br>')||'<span class="muted">—</span>'}${p.address?`<div class="muted">${esc(p.address)}</div>`:''}${ch?`<div class="muted">${esc(ch)}</div>`:''}</td>
     <td>${canIntake()?`<button class="btn sm" onclick="editParty('${bid}','${p.id}')">Edit</button>`:''}</td></tr>`;
 }
@@ -1244,10 +1244,12 @@ function borrowerProfileCard(b, pipe){
   const ps = b.people||[], row = (k,v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
   const kv = row('Legal name', b.legalName) + row('Entity', b.entityType) + row('Business address', b.address) + row('Mailing address', b.mailingAddress) + row('Website', b.website) + row('Business', b.description);
   const parties = ps.filter(p => p.onLoan), others = ps.filter(p => !p.onLoan), billing = ps.filter(p => (p.roles||[]).includes('billing'));
+  const owned = ps.filter(p => p.ownershipPct!=null), pctSum = owned.reduce((t,p)=>t+(+p.ownershipPct||0),0), unk = ps.filter(p => (p.roles||[]).includes('owner') && p.ownershipPct==null);
+  const own = owned.length || unk.length ? `<p class="small" style="margin-top:10px">Ownership on file: ${+pctSum.toFixed(2)}%${unk.length?` · ${unk.length} owner${unk.length>1?'s':''} without a percentage`:''}${owned.length && Math.abs(pctSum-100)>0.01?' '+pill('Does not add to 100%','p-warn'):''}</p>` : '';
   const tbl = (title, list) => list.length ? `<h3 style="margin-top:14px">${title}</h3><table><tr><th>Name</th><th>Role</th><th>Contact</th><th></th></tr>${list.map(p=>partyRow(p,b.id)).join('')}</table>` : '';
   return `<div class="card"><div class="row" style="justify-content:space-between"><h3>Borrower details</h3>${canIntake()?`<button class="btn sm" onclick="editParty('${b.id}')">Add person or company</button>`:''}</div>
     ${kv?`<dl class="kv">${kv}</dl>`:'<p class="small muted">No legal or entity details yet. Click Edit to add them from the loan documents.</p>'}
-    ${tbl('Parties to the loan', parties)}${tbl('Other contacts', others)}
+    ${tbl('Parties to the loan', parties)}${own}${tbl('Other contacts', others)}
     ${ps.length && !billing.length ? `<p class="small" style="margin-top:10px">${pill('No billing contact','p-warn')} Statements go to the billing email above. Mark someone as the billing and invoice contact to send them there.</p>` : ''}
     ${b.sources?`<p class="small muted" style="margin-top:10px">Sources: ${esc(b.sources)}</p>`:''}</div>
   ${pipe.length?`<div class="card"><h3>In the pipeline (not disbursed)</h3><table>${pipe.map(l=>`<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${pill(l.status.charAt(0).toUpperCase()+l.status.slice(1),'p-mute')}</td></tr>`).join('')}</table></div>`:''}`;
@@ -1260,7 +1262,7 @@ function editParty(bid, pid){
   const box = (label, inner) => `<div style="grid-column:1/-1"><div class="small muted" style="margin-bottom:4px">${label}</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px 12px">${inner}</div></div>`;
   openDlg(pid ? 'Edit ' + p.name : 'Add person or company to ' + b.name,
     F('name','Name',p.name) + S('kind','Person or company',[['person','Person'],['entity','Company or organization']],p.kind||'person') +
-    F('title','Title or firm',p.title||'') + S('onLoan','Party to the loan documents?',[['1','Yes, signed or named in the documents'],['0','No, contact only']],p.onLoan?'1':'0') +
+    F('title','Title or firm',p.title||'') + F('ownershipPct','Ownership % of the borrower (owners)',p.ownershipPct??'','number','min="0" max="100" step="0.01"') + S('onLoan','Party to the loan documents?',[['1','Yes, signed or named in the documents'],['0','No, contact only']],p.onLoan?'1':'0') +
     box('Roles', PARTY_ROLES.map(([k,t]) => cb('role', k, t, (p.roles||[]).includes(k))).join('')) +
     (ls.length > 1 ? box('Which loans (none checked means all)', ls.map(l => cb('loan', l.id, l.ref, (p.loans||[]).includes(l.id))).join('')) : '') +
     F('email','Email',p.email||'','email') + F('phone','Phone',p.phone||'') + F('address','Address',p.address||'') +
@@ -1276,7 +1278,9 @@ function editParty(bid, pid){
       const f = document.getElementById('dlgf'), all = n => [...f.querySelectorAll(`input[name=${n}]:checked`)].map(x=>x.value);
       const roles = all('role'), guaranty = fd.guaranty || (roles.includes('guarantor') ? (fd.kind==='entity' ? 'corporate' : 'personal') : '');
       if (guaranty && !roles.includes('guarantor')) roles.push('guarantor');
-      Object.assign(p, { name:fd.name.trim(), kind:fd.kind, title:fd.title, onLoan:fd.onLoan==='1', roles, loans:all('loan'), email:fd.email, phone:fd.phone, address:fd.address,
+      const pct = fd.ownershipPct === '' ? null : Math.max(0, Math.min(100, parseFloat(fd.ownershipPct)));
+      if (pct != null && !roles.includes('owner')) roles.unshift('owner');
+      Object.assign(p, { ownershipPct: Number.isFinite(pct) ? pct : null, name:fd.name.trim(), kind:fd.kind, title:fd.title, onLoan:fd.onLoan==='1', roles, loans:all('loan'), email:fd.email, phone:fd.phone, address:fd.address,
         channel:fd.channel, emailOk:!!fd.emailOk, textOk:!!fd.textOk, guaranty, spouseName:guaranty==='personal'?fd.spouseName:'', spouseContact:guaranty==='personal'?fd.spouseContact:'',
         spouseConsent:guaranty==='personal'?fd.spouseConsent:'', notes:fd.notes });
       if (!pid){ p.id = uid('P'); b.people.push(p); }
