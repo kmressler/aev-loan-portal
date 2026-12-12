@@ -60,14 +60,16 @@ function invNotifications(){
 
 /* ---------- investments list (#/investments) ---------- */
 let INV_E = 'all';
+const invEnt = () => typeof ENT !== 'undefined' ? ENT : INV_E;   // follows the header books switch (PR 5) when present
+const setInvEnt = e => { if (typeof setEnt === 'function') setEnt(e); else { INV_E = e; render(); } };
 function vInvestments(){
-  const ed = canEdit();
+  const ed = canEdit(), INV_E = invEnt();
   const all = (DB.investments||[]).filter(i => INV_E==='all' || i.entity===INV_E).map(inv => ({ inv, p:invPosition(inv) }));
   const open = all.filter(x => !invClosed(x.inv));
   const tot = k => open.reduce((t,x)=>t+x.p[k],0);
   const soon = open.filter(x => x.p.daysLeft != null && x.p.daysLeft <= INV_ALERT_DAYS);
   const kpi = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v" ${c?`style="color:${c}"`:''}>${v}</div><div class="s">${s||''}</div></div>`;
-  const tab = e => `<a href="#" class="${INV_E===e?'on':''}" onclick="INV_E='${e}';render();return false">${e==='all'?'All':e}</a>`;
+  const tab = e => `<a href="#" class="${INV_E===e?'on':''}" onclick="setInvEnt('${e}');return false">${e==='all'?'All':e}</a>`;
   return `<div class="row" style="justify-content:space-between"><h2>Impact investments</h2>${ed?`<button class="btn pri" onclick="editInvestment()">Add investment</button>`:''}</div>
   <div class="tabs">${tab('all')}${tab('AHE')}${tab('AEV')}</div>
   <p class="small muted">Convertible notes, SAFEs and equity held by the Catalytic Fund. They are not loans: no payment schedule, statements or past-due rates, and they stay out of the loan portfolio figures. Loan participations are on the <a href="#/loans">Loans</a> page.</p>
