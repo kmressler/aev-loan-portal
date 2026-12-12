@@ -103,6 +103,7 @@ header nav a{padding:14px 7px;font-size:13px}
 <dialog id="dlg"></dialog>
 <script src="community-map.js" defer></script>
 <script src="impact.js"></script>
+<script src="investments.js"></script>
 <script src="board.js"></script>
 <script>
 "use strict";
@@ -138,8 +139,8 @@ function seed(){ return { version:1, lenders:[], products:[], productNotes:'', b
 /* ---------- storage: local (this browser) or cloud (Supabase) ---------- */
 const CONFIG = { supabaseUrl: 'https://scpdmtdcirsutalgcwlu.supabase.co', supabaseKey: 'sb_publishable_gvS5IFfaaEVWKzFeim8VFg_g5HRjhZU' };   // filled in for the hosted version
 const CLOUD = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
-const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents','capital','reserve','prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports'].concat(window.IMPACT_TABLES||[]);
-const OPTIONAL_TABLES = new Set(['prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports'].concat(window.IMPACT_TABLES||[]));   // added in 010; tolerate their absence
+const TABLES = ['lenders','products','borrowers','loans','payments','sessions','invoices','documents','capital','reserve','prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports'].concat(window.IMPACT_TABLES||[]).concat(window.INVEST_TABLES||[]);
+const OPTIONAL_TABLES = new Set(['prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports'].concat(window.IMPACT_TABLES||[]).concat(window.INVEST_TABLES||[]));   // INVEST_TABLES added in 013   // added in 010; tolerate their absence
 const SKIP = new Set(['created_at','updated_at','created_by']);
 const snake = k => k.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
 const camel = k => k.replace(/_([a-z])/g, (_,c) => c.toUpperCase());
@@ -149,7 +150,7 @@ let sb = null, ME = null, SNAP = {}, LOADED_AT = 0, saving = Promise.resolve();
 let NEED_PW = /type=(invite|recovery)/.test(location.hash);
 let DB = CLOUD ? { lenders:[], products:[], borrowers:[], loans:[], payments:[], sessions:[], invoices:[], documents:[], capital:[], reserve:[], prospects:[], client_notes:[], collection_actions:[], cost_items:[], lender_reports:[], board_reports:[], productNotes:'' } : load();
 DB.documents = DB.documents || []; DB.capital = DB.capital || []; DB.reserve = DB.reserve || [];
-for (const t of ['prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports']) DB[t] = DB[t] || [];
+for (const t of ['prospects','client_notes','collection_actions','cost_items','lender_reports','board_reports','investments','loan_collateral']) DB[t] = DB[t] || [];
 if (!CLOUD) DB.salaries = DB.salaries || [];
 function load(){ try { const s = localStorage.getItem(STORE_KEY); if (s) return JSON.parse(s); } catch(e){} return seed(); }
 function save(){
@@ -351,7 +352,22 @@ function schedLine(l, closingOverride){
   }
   return rows;
 }
+// Interest every quarter on the original principal (actual/365), principal at maturity.
+// Quarters run from the interest start date; pledge proceeds received are recorded as payments.
+function schedIOQ(l){
+  const P = l.amount, r = l.rate/100, rows = [];
+  const addM = (s,n) => { const [y,m,d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m-1+n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth()+1, 0)).getUTCDate(); return iso(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(d,last))); };
+  let cur = l.interestStart;
+  for (let k=1; k<=40 && T(cur) < T(l.maturity); k++){
+    let due = addM(l.interestStart, 3*k); const last = T(due) >= T(l.maturity); if (last) due = l.maturity;
+    const d = days(cur, due);
+    rows.push({ due, period: fmtD(cur)+' to '+fmtD(due), days:d, interest: cents(P/100*r*d/365), principal: last ? P : 0 });
+    cur = due;
+  }
+  return rows;
+}
 function schedule(l, opt){
+  if (l.schedule.type === 'io_quarterly' && l.interestStart && l.maturity) return schedIOQ(l);
   if (l.schedule.type === 'io_balloon' && l.interestStart && l.maturity) return schedIO(l);
   if (l.schedule.type === 'line_io_amort') return schedLine(l, opt && opt.closing);
   return [];
@@ -421,8 +437,8 @@ function loanHealth(l, g){
 }
 
 /* ---------- router ---------- */
-const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/board','Board report'],['#/settings','Settings']];   // Impact is a tab under Management
-const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/quickbooks','QuickBooks']];
+const ROUTES_STAFF = [['#/','Dashboard'],['#/pipeline','Pipeline'],['#/loans','Loans'],['#/payments','Payments'],['#/invoices','Invoices'],['#/collections','Collections'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/investments','Investments'],['#/map','Community map'],['#/recon','Accounting'],['#/borrowers','Borrowers'],['#/management','Management'],['#/board','Board report'],['#/settings','Settings']];   // Impact is a tab under Management
+const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/loans','Loans'],['#/invoices','Statements'],['#/reports','Reports'],['#/portfolio','Portfolio'],['#/investments','Investments'],['#/quickbooks','QuickBooks']];
 const ROUTES_COLL = [['#/collections','Collections queue'],['#/reports/aging','Aging'],['#/reports/delinquency','Delinquency'],['#/loans','Loans'],['#/borrowers','Borrowers']];
 const ROUTES_BDO = [['#/pipeline','Pipeline'],['#/pipeline/new','New intake'],['#/borrowers','Clients'],['#/products','Products'],['#/map','Community map'],['#/impact','Impact']];
 const routes = () => isAcct() ? ROUTES_ACCT : hasRole('collections') ? ROUTES_COLL : hasRole('bdo') ? ROUTES_BDO : isAdmin() ? ROUTES_STAFF.concat([['#/users','Users']]) : ROUTES_STAFF;
@@ -473,6 +489,7 @@ function render(){
       v==='recon' ? vRecon(h[1]) :
       v==='quickbooks' ? vQuickBooks() :
       v==='portfolio' ? (setTimeout(loadLenderLogins), vPortfolio() + lenderAdminCard()) :
+      v==='investments' ? (h[1] ? vInvestment(h[1]) : vInvestments()) :
       v==='map' && !isAcct() ? (window.vMap ? vMap() : '<p class="muted">Loading map…</p>') :
       v==='users' ? vUsers() :
       v==='invoices' ? (h[1]==='package' ? vInvoicePackage(h[2]) : h[1] ? vInvoice(h[1], h[2]) : vInvoices()) :
@@ -594,7 +611,7 @@ function vDash(){
   const soon = act.flatMap(x => x.g.rows.filter(r => r.open>0 && T(r.due)>=T(TODAY) && days(TODAY,r.due)<=45).map(r=>({...x,r}))).sort((a,b)=>T(a.r.due)-T(b.r.due));
   const next30 = act.flatMap(x => x.g.rows.filter(r => r.open>0 && T(r.due)>=T(TODAY) && days(TODAY,r.due)<=30)).reduce((t,r)=>t+r.open,0);
   const maturing = act.filter(x => x.l.maturity && days(TODAY,x.l.maturity) <= 180 && days(TODAY,x.l.maturity) >= 0);
-  const noSession = DB.loans.filter(l => ['active','closing'].includes(l.status) && !DB.sessions.some(s => s.loanId===l.id || (s.borrowerId===l.borrowerId && !s.loanId)));
+  const noSession = DB.loans.filter(l => ['active','closing'].includes(l.status) && l.kind!=='participation' && !DB.sessions.some(s => s.loanId===l.id || (s.borrowerId===l.borrowerId && !s.loanId)));
   const flags = DB.loans.reduce((t,l)=>t+l.flags.filter(f=>!f.resolved).length,0);
   const credits = act.filter(x => x.g.credit>0);
   return `
@@ -654,6 +671,7 @@ function vLoan(id, tab){
     body = `<div class="grid g2"><div class="card"><h3>Terms</h3><dl class="kv">
       <dt>Borrower</dt><dd><a href="#/borrowers/${b.id}">${esc(b.name)}</a></dd>
       <dt>Product</dt><dd>${esc(p?.name||'None assigned')}</dd>
+      ${participationRows(l)}
       <dt>Lender of record</dt><dd>${lenderPill(l.lender)} ${esc(lender(l.lender).name)}</dd>
       <dt>Originated by</dt><dd>${esc(lender(l.origLender).name)}</dd>
       <dt>Assignment</dt><dd>${pill(...ASSIGN[l.assignment])}</dd>
@@ -663,7 +681,7 @@ function vLoan(id, tab){
       <dt>Fee</dt><dd>${l.fee!=null?$(l.fee)+' (netted from proceeds)':'To confirm'}</dd>
       <dt>Closing</dt><dd>${fmtD(l.closingDate)}</dd>
       <dt>Maturity</dt><dd>${l.maturity?fmtD(l.maturity):(l.schedule.type==='line_io_amort'?'84th monthly payment after closing':'To confirm')}</dd>
-      <dt>Repayment</dt><dd>${esc({io_balloon:'Interest only monthly (actual/365), principal at maturity',line_io_amort:'6 interest-only payments, then 78 payments on a 20-year amortization, balloon with the 84th',unknown:'To confirm'}[l.schedule.type])}</dd>
+      <dt>Repayment</dt><dd>${esc({io_quarterly:'Interest quarterly (actual/365), principal at maturity; pledge proceeds prepay principal',io_balloon:'Interest only monthly (actual/365), principal at maturity',line_io_amort:'6 interest-only payments, then 78 payments on a 20-year amortization, balloon with the 84th',unknown:'To confirm'}[l.schedule.type])}</dd>
       <dt>Security</dt><dd>${esc(l.security)}</dd>
       <dt>Purpose</dt><dd>${esc(l.purpose)}</dd></dl>
       <div class="row" style="margin-top:12px"><button class="btn" onclick="editLoan('${id}')">Edit terms</button>${l.status==='closing'?`<button class="btn pri" onclick="closeLoan('${id}')">Record closing</button>`:''}</div></div>
@@ -676,6 +694,7 @@ function vLoan(id, tab){
         <dt>Pay to</dt><dd>${esc(lender(l.lender).name)}</dd></dl>
         ${l.status==='active'?`<div class="row" style="margin-top:12px"><button class="btn pri" onclick="recordPayment('${id}')">Record payment</button></div>`:''}</div>
       <div class="card"><h3>Policy check against ${esc(p?.name||'product')}</h3>${p ? (pol.length ? pol.map(x=>`<div class="flag policy">${esc(x)}</div>`).join('') : '<div class="flag done">Within the adopted product terms.</div>') : '<p class="muted">No product assigned.</p>'}</div>
+      ${collateralCard(l)}
       <div class="card"><h3>Open items</h3>${l.flags.map((f,i)=>`<div class="flag ${f.resolved?'done':f.kind==='policy'?'policy':''}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span>${f.kind==='policy'?'<b>Policy:</b> ':'<b>To confirm:</b> '}${esc(f.text)}</span><button class="btn sm" onclick="toggleFlag('${id}',${i})">${f.resolved?'Reopen':'Resolve'}</button></div></div>`).join('')||'<p class="muted">None.</p>'}
         <div class="row" style="margin-top:8px"><button class="btn sm" onclick="addFlag('${id}')">Add item</button></div></div></div></div>`;
   }
@@ -714,13 +733,13 @@ function vLoan(id, tab){
   if (tab==='documents'){
     const ds = DB.documents.filter(d => d.loanId === id).sort((a,b) => String(b.uploadedAt||'').localeCompare(String(a.uploadedAt||'')));
     body = `<div class="card${canEdit()?' dropzone':''}"${canEdit()?` data-drop="attachDoc" data-drop-arg="${id}" data-drop-label="Drop files to upload"`:''}><div class="row" style="justify-content:space-between"><h3>Documents</h3>${canEdit()?`<label class="btn pri">Upload documents<input type="file" multiple accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" style="display:none" onchange="attachDoc('${id}', this.files)"></label>`:''}</div>${canEdit()?'<p class="small muted" style="margin:4px 0 10px">Drag and drop one or more files anywhere on this card, or use the button.</p>':''}
-      <table><tr><th>Name</th><th>Kind</th><th>Uploaded</th><th class="n">Size</th><th></th></tr>
-      ${ds.map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.kind||'')}</td><td>${d.uploadedAt?fmtD(String(d.uploadedAt).slice(0,10)):'—'}</td><td class="n">${d.size?Math.round(d.size/1024).toLocaleString()+' KB':''}</td><td class="row">${CLOUD?`<button class="btn sm" onclick="openDoc('${d.id}')">Open</button>`:''}${d.extracted?`<button class="btn sm" onclick="showExtract('${d.id}')">What was read</button>`:''}</td></tr>`).join('') || '<tr><td colspan=5 class="muted">No documents yet.</td></tr>'}
+      <table><tr><th>Name</th><th>Kind</th><th>Status</th><th>Uploaded</th><th class="n">Size</th><th></th></tr>
+      ${ds.map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.kind||'')}</td><td>${d.status?pill(DOCSTATUS[d.status]||d.status, d.status==='executed'?'p-ok':d.status==='draft'?'p-warn':'p-mute'):''}</td><td>${d.uploadedAt?fmtD(String(d.uploadedAt).slice(0,10)):'—'}</td><td class="n">${d.size?Math.round(d.size/1024).toLocaleString()+' KB':''}</td><td class="row">${CLOUD?`<button class="btn sm" onclick="openDoc('${d.id}')">Open</button>`:''}${d.extracted?`<button class="btn sm" onclick="showExtract('${d.id}')">What was read</button>`:''}</td></tr>`).join('') || '<tr><td colspan=6 class="muted">No documents yet.</td></tr>'}
       </table>${CLOUD?'':'<p class="small muted">This local copy keeps only the document name. Files are stored once the portal is used online.</p>'}</div>`;
   }
   return `<div class="small"><a href="#/loans">Loans</a> /</div>
     <div class="row" style="justify-content:space-between"><h2>${esc(b.name)} · ${$0(l.amount)} <span class="muted" style="font-weight:400">${esc(l.ref)}</span></h2><div>${lenderPill(l.lender)} ${loanHealth(l,g)}</div></div>
-    <div class="tabs">${T_('overview','Overview')}${T_('schedule','Payment schedule')}${T_('payments','Payments')}${T_('process','Process & services')}${typeof canSeeImpact==='function'&&canSeeImpact()?T_('impact','Impact'):''}${T_('documents','Documents')}${T_('collections','Collections')}</div>${tab==='collections' ? collectionsTab(l) : body}`;
+    ${participationBanner(l)}<div class="tabs">${T_('overview','Overview')}${T_('schedule','Payment schedule')}${T_('payments','Payments')}${T_('process','Process & services')}${typeof canSeeImpact==='function'&&canSeeImpact()?T_('impact','Impact'):''}${T_('documents','Documents')}${T_('collections','Collections')}</div>${tab==='collections' ? collectionsTab(l) : body}`;
 }
 
 function sessionsTable(ss){
@@ -959,6 +978,7 @@ function vPortfolio(){
     ${kpi('Interest collected '+TODAY.slice(0,4), $(D.intYTD), D.pipe.length?`Pipeline: ${D.pipe.length} loan(s), ${$0(D.pipe.reduce((t,x)=>t+x.l.amount,0))}`:'')}
   </div>
   ${D.top && D.out ? `<p class="small muted">Largest borrower: ${esc(D.top[0])}, ${pct(D.top[1]/D.out*100,1)} of principal outstanding.</p>` : ''}
+  ${portfolioInvestCard(ent)}
   <h3 style="margin:18px 0 8px">Cost of funds</h3>
   <div class="grid g4">
     ${kpi('Capital on hand', $0(D.capTot), `${$0(D.lendCap)} available for lending · ${$0(D.debtTot)} must be repaid`)}
@@ -970,7 +990,7 @@ function vPortfolio(){
   <div class="card"><h3>Capital sources</h3><table><tr><th>Source</th><th>Type</th><th class="n">Committed</th><th class="n">Outstanding / on hand</th><th class="n">Rate</th><th>Repayment</th><th>Restrictions</th>${ent==='all'?'<th>Books</th>':''}</tr>
     ${D.caps.map(x => `<tr class="${ed?'click':''}" ${ed?`onclick="editCapital('${x.c.id}')"`:''}><td><b>${esc(x.c.name)}</b>${x.c.estimated?' <span class="pill p-warn">estimated</span>':''}<div class="small muted">${esc(x.c.funder||'')}${x.c.received?' · '+fmtD(x.c.received):''}</div></td>
       <td class="small">${esc(x.k[0])}</td><td class="n">${$0(x.c.amount)}</td><td class="n">${$0(x.out)}${x.undrawn&&x.c.status!=='repaid'?`<div class="small muted">${$0(x.undrawn)} not yet received</div>`:''}</td><td class="n">${pct(x.c.rate||0)}</td>
-      <td class="small">${x.c.maturity?'Due '+fmtD(x.c.maturity)+'<br>':''}${esc(x.c.repayment||(x.k[1]==='equity'?'None':''))}</td><td class="small">${esc(x.c.restriction||'')}${!x.c.forLending?'<div class="muted">Not loan capital</div>':''}</td>${ent==='all'?`<td>${lenderPill(x.c.entity)}</td>`:''}</tr>`).join('') || `<tr><td colspan=8 class="muted">No capital sources recorded yet.</td></tr>`}</table>
+      <td class="small">${x.c.maturity?'Due '+fmtD(x.c.maturity)+'<br>':''}${esc(x.c.repayment||(x.k[1]==='equity'?'None':''))}</td><td class="small">${esc(x.c.restriction||'')}${x.c.investmentId&&byId(DB.investments||[],x.c.investmentId)?`<div>Funds: <a href="#/investments/${x.c.investmentId}" onclick="event.stopPropagation()">${esc(byId(DB.investments,x.c.investmentId).company)}</a></div>`:''}${x.c.releaseCondition?`<div class="muted">Lifts: ${esc(x.c.releaseCondition)}</div>`:''}${!x.c.forLending?'<div class="muted">Not loan capital</div>':''}</td>${ent==='all'?`<td>${lenderPill(x.c.entity)}</td>`:''}</tr>`).join('') || `<tr><td colspan=8 class="muted">No capital sources recorded yet.</td></tr>`}</table>
     ${D.due24.length?`<p class="small"><b>Repayments due in the next two years:</b> ${D.due24.map(x=>`${esc(x.c.name)} ${$0(x.out)} on ${fmtD(x.c.maturity)}`).join('; ')}.</p>`:''}</div>
   <h3 style="margin:18px 0 8px">Loan loss reserve</h3>
   <div class="grid g4">
@@ -995,11 +1015,12 @@ function editCapital(id){
     F('received','Date received',c.received||'','date') + F('rate','Annual cost (%)',c.rate??0,'number','step="0.01" min="0"') + F('maturity','Repayment due',c.maturity||'','date') +
     S('status','Status',[['pledged','Pledged'],['committed','Committed, not received'],['received','Received'],['repaid','Repaid'],['forgiven','Forgiven']],c.status) +
     S('forLending','Loan capital?',[['true','Yes, available for lending'],['false','No (operating, reserve or restricted)']],String(c.forLending!==false)) +
-    TA('repayment','Repayment terms',c.repayment||'') + TA('restriction','Restrictions on use',c.restriction||'') + TA('notes','Notes',c.notes||'') +
+    capitalExtraFields(c) + TA('repayment','Repayment terms',c.repayment||'') + TA('restriction','Restrictions on use',c.restriction||'') + TA('notes','Notes',c.notes||'') +
     `<label style="grid-column:1/-1"><span><input type="checkbox" name="estimated" style="width:auto" ${c.estimated?'checked':''}> Figures are estimated or not yet confirmed</span></label>`,
     fd => { if (!fd.name || !toC(fd.amount)) { alert('Enter a name and amount.'); return false; }
       Object.assign(c, { entity:fd.entity, type:fd.type, name:fd.name, funder:fd.funder, amount:toC(fd.amount), received:fd.received||null, rate:+fd.rate||0, maturity:fd.maturity||null,
         status:fd.status, forLending:fd.forLending==='true', repayment:fd.repayment, restriction:fd.restriction, notes:fd.notes, estimated:!!fd.estimated });
+      readCapitalExtra(c, fd);
       DB.capital = DB.capital || []; if (!id) DB.capital.push(c); });
 }
 function addReserve(){
@@ -1080,7 +1101,7 @@ const invNum = (l, r) => `${l.ref}-${r.due.slice(0,7).replace('-','')}`;
 const billTo = b => b.billingEmail || b.email || '';
 function invItems(month){
   const out = [];
-  for (const l of DB.loans){ if (l.status!=='active') continue; const g = ledger(l);
+  for (const l of DB.loans){ if (l.status!=='active' || l.kind==='participation') continue; const g = ledger(l);
     g.rows.forEach((r,i) => { if (r.due.slice(0,7) !== month) return;
       const prior = g.rows.slice(0,i).filter(x=>x.state==='grace'||x.state==='late').reduce((t,x)=>t+x.open,0);
       const num = invNum(l,r), rec = DB.invoices.find(x=>x.number===num)||null;
@@ -1216,6 +1237,7 @@ function notifications(){
     for (const r of g.pastDue) n.push({ level: r.state==='late'?'bad':'warn', text:`${borrower(l.borrowerId).name} · ${l.ref}: ${$(r.open)} due ${fmtD(r.due)} is ${r.dpd} days past due.`, href:`#/loans/${l.id}/schedule` });
     if (l.maturity && days(TODAY,l.maturity) >= 0 && days(TODAY,l.maturity) <= 60) n.push({ level:'warn', text:`${borrower(l.borrowerId).name} · ${l.ref}: balloon of ${$(g.principal)} due ${fmtD(l.maturity)}.`, href:`#/loans/${l.id}` });
   }
+  if (typeof invNotifications === 'function') n.push(...invNotifications());
   return n;
 }
 
@@ -1230,6 +1252,7 @@ function vBorrower(id){
   return `<div class="small"><a href="#/borrowers">Borrowers</a> /</div><div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2><button class="btn" onclick="editBorrower('${id}')">Edit</button></div>
   <div class="grid g2"><div class="card"><dl class="kv"><dt>Type</dt><dd>${esc(b.type)}</dd><dt>Contact</dt><dd>${esc(b.contact)||'—'}</dd><dt>Email</dt><dd>${esc(b.email)||'—'}</dd><dt>Billing email</dt><dd>${esc(b.billingEmail||b.email)||'<span class="muted">none (statements cannot be emailed)</span>'}</dd><dt>Phone</dt><dd>${esc(b.phone)||'—'}</dd><dt>Address</dt><dd>${esc(b.address)}</dd><dt>Notes</dt><dd>${esc(b.notes)}</dd></dl></div>
   <div class="card"><h3>Loans</h3><table>${ls.map(l=>{const g=ledger(l);return `<tr class="click" onclick="location.hash='#/loans/${l.id}'"><td>${esc(l.ref)}</td><td>${lenderPill(l.lender)}</td><td class="n">${$0(l.amount)}</td><td>${loanHealth(l,g)}</td></tr>`}).join('')}</table></div></div>
+  ${(DB.investments||[]).some(i=>i.borrowerId===id)?`<div class="card"><h3>Impact investments in ${esc(b.name)}</h3><table>${DB.investments.filter(i=>i.borrowerId===id).map(i=>`<tr class="click" onclick="location.hash='#/investments/${i.id}'"><td>${esc(INVTYPE[i.type])}${i.noteNumber?' No. '+esc(i.noteNumber):''}</td><td>${fmtD(i.issueDate)}</td><td class="n">${$0(i.principal)}</td><td>${pill(...INVSTATUS[i.status])}</td></tr>`).join('')}</table></div>`:''}
   ${typeof impactBorrowerCard==='function'?impactBorrowerCard(id):''}
   <div class="card"><h3>Borrower portal access</h3><p class="small muted" style="margin-top:0">Borrowers can sign in to see only their own loans, schedule, payments and statements. Internal notes and flags are never shown.</p>
     <div id="bpa-${id}" class="small muted">${CLOUD?'Loading…':'Available on the live portal.'}</div>
@@ -1469,9 +1492,10 @@ async function attachDoc(loanId, files){
   const label = files.length === 1 ? 'What is this document?' : 'What are these ' + files.length + ' documents?';
   const kind = prompt(label + ' (agreement, note, security, guaranty, statement, other)', 'other');
   if (kind === null) return;
+  const st = (prompt('Executed, draft or reference?', 'executed') || '').toLowerCase();
   const l = byId(DB.loans, loanId), failed = [];
   for (const file of files){
-    try { await storeFile(file, loanId, l.borrowerId, (kind || 'other').trim().toLowerCase() || 'other', null, null); }
+    try { const d = await storeFile(file, loanId, l.borrowerId, (kind || 'other').trim().toLowerCase() || 'other', null, null); if (DOCSTATUS[st]) d.status = st; }
     catch(e){ console.error(e); failed.push(file.name + ': ' + (e.message||e)); }
   }
   save(); render();
@@ -1572,11 +1596,15 @@ function editLoan(id){
     S('status','Stage',Object.entries(STATUS),l.status) + F('amount','Principal / commitment ($)',(l.amount/100).toFixed(2)) +
     F('rate','Rate (%)',l.rate??'') + F('fee','Fee ($)',l.fee!=null?(l.fee/100).toFixed(2):'') +
     F('closingDate','Closing date',l.closingDate,'date') + F('interestStart','Interest starts',l.interestStart,'date') + F('maturity','Maturity',l.maturity,'date') +
-    S('stype','Repayment',[['io_balloon','Interest only, balloon at maturity'],['line_io_amort','Line: interest only then amortizing'],['unknown','Unknown']],l.schedule.type) +
-    F('security','Security',l.security) + F('purpose','Purpose',l.purpose),
+    S('stype','Repayment',[['io_balloon','Interest only, balloon at maturity'],['io_quarterly','Interest quarterly, principal at maturity'],['line_io_amort','Line: interest only then amortizing'],['unknown','Unknown']],l.schedule.type) +
+    F('security','Security',l.security) + F('purpose','Purpose',l.purpose) +
+    S('kind','Kind',[['loan','Direct loan'],['participation','Participation in another lender\'s loan']],l.kind||'loan') + F('leadLender','Lead lender (participations)',l.leadLender||'') +
+    F('sharePct','Our share (%)',l.sharePct??'','number','step="0.001" min="0" max="100"') + F('leadAmount','Whole loan ($)',l.leadAmount!=null?(l.leadAmount/100).toFixed(2):'') +
+    F('servicer','Servicer',l.servicer||'') + F('remitDays','Servicer remits within (business days)',l.remitDays??'','number','min="0"'),
     fd => { Object.assign(l, { ref:fd.ref, productId:fd.productId, lender:fd.lender, assignment:fd.assignment, status:fd.status, amount:toC(fd.amount),
-      rate: fd.rate===''?null:parseFloat(fd.rate), fee: fd.fee===''?null:toC(fd.fee), closingDate:fd.closingDate, interestStart:fd.interestStart, maturity:fd.maturity, security:fd.security, purpose:fd.purpose });
-      if (fd.stype !== l.schedule.type) l.schedule = fd.stype==='io_balloon' ? {type:'io_balloon',combineStub:true} : fd.stype==='line_io_amort' ? {type:'line_io_amort',ioPayments:6,amortMonths:240,totalPayments:84} : {type:'unknown'};
+      rate: fd.rate===''?null:parseFloat(fd.rate), fee: fd.fee===''?null:toC(fd.fee), closingDate:fd.closingDate, interestStart:fd.interestStart, maturity:fd.maturity, security:fd.security, purpose:fd.purpose,
+      kind:fd.kind||'loan', leadLender:fd.leadLender||null, sharePct:fd.sharePct===''?null:+fd.sharePct, leadAmount:String(fd.leadAmount).trim()===''?null:toC(fd.leadAmount), servicer:fd.servicer||null, remitDays:fd.remitDays===''?null:+fd.remitDays });
+      if (fd.stype !== l.schedule.type) l.schedule = fd.stype==='io_balloon' ? {type:'io_balloon',combineStub:true} : fd.stype==='io_quarterly' ? {type:'io_quarterly'} : fd.stype==='line_io_amort' ? {type:'line_io_amort',ioPayments:6,amortMonths:240,totalPayments:84} : {type:'unknown'};
       if (l.advances.length===1 && l.status==='active' && !l.firstAdvance) l.advances[0].amount = l.amount; });
 }
 function newLoan(){
