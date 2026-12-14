@@ -92,6 +92,14 @@ header .ddm a{color:var(--ink);padding:9px 16px;font-size:14px;display:block}
 header .ddm a:hover{background:var(--accent2);text-decoration:none}
 header .ddm a.on{color:var(--accent);font-weight:600;box-shadow:inset 3px 0 0 var(--brand)}
 .entsw{font-size:12px;padding:2px 6px;border-radius:6px;border:1px solid #e9cf7f;background:transparent;color:#fff;margin-right:8px}.entsw option{color:#111}
+/* Header lines up with the 1200px page column; Books, to-dos and the account menu sit on the right */
+header{padding:0 max(20px,calc((100% - 1160px)/2));flex-wrap:wrap;row-gap:0}
+header .asof{display:flex;align-items:center;gap:12px}header .asof .entsw{margin:0}
+header .todo{color:#fff;background:var(--bad);border-radius:99px;padding:2px 10px}
+header .acct .ddb{height:auto;padding:0;width:32px;height:32px;border-radius:50%;background:#e9cf7f;color:var(--deep);font-weight:700}
+header .acct .ddb:hover,header .acct.open .ddb{color:var(--deep)}
+header .acct .ddm{left:auto;right:0}header .acct .who{padding:8px 16px;color:var(--muted);border-bottom:1px solid var(--line)}
+.pagedate{font-size:12px;font-weight:400;color:var(--muted);margin-left:10px}
 .board{display:grid;grid-template-columns:repeat(6,minmax(150px,1fr));gap:10px;overflow-x:auto}
 .board .col{background:#eef1f4;border-radius:10px;padding:8px;min-height:120px}
 .board .colh{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin:2px 4px 8px}
@@ -506,9 +514,17 @@ function nav(){
   const brm = typeof boardMode==='function' && boardMode();
   const nn = (bm || brm || lenderMode() || isAcct() || hasRole('collections','bdo') || (CLOUD && !(ME&&ME.staff))) ? 0 : notifications().length;
   const sw = (!bm && !brm && !lenderMode() && (!CLOUD || (ME&&ME.staff)) && !hasRole('bdo')) ? entSwitch() + ' ' : '';
-  document.getElementById('asof').innerHTML = sw + (nn ? `<a href="#/" style="color:#fff;background:#b42318;border-radius:99px;padding:1px 8px;margin-right:8px">${nn} to do</a>` : '') + 'As of ' + fmtD(TODAY) + (CLOUD && ME ? ` · <span id="sync"></span> · ${esc(ME.user.email)} <a href="#" style="color:#e9cf7f" onclick="setPassword();return false">Password</a> · <a href="#" style="color:#e9cf7f" onclick="sb.auth.signOut();return false">Sign out</a>` : '');
+  const todo = nn ? `<a class="todo" href="#/">${nn} to do</a>` : '';
+  const acct = CLOUD && ME ? `<span id="sync"></span><div class="dd acct"><button type="button" class="ddb" aria-label="Account menu" title="${esc(ME.user.email)}" aria-haspopup="true" aria-expanded="false" onclick="toggleDD(this,event)">${esc(ME.user.email.charAt(0).toUpperCase())}</button><div class="ddm"><div class="who">${esc(ME.user.email)}</div><a href="#" onclick="setPassword();return false">Password</a><a href="#" onclick="sb.auth.signOut();return false">Sign out</a></div></div>` : '';
+  document.getElementById('asof').innerHTML = sw + todo + acct;
 }
+// The as-of date sits beside each page title. Board reports already print their own.
 function render(){
+  renderPage();
+  const app = document.getElementById('app'), h2 = app.querySelector('h2');
+  if (h2 && !app.querySelector('.bsub')) h2.insertAdjacentHTML('beforeend', `<span class="pagedate noprint">As of ${fmtD(TODAY)}</span>`);
+}
+function renderPage(){
   TODAY = todayISO(); nav();
   const h = (location.hash || '#/').slice(1).split('/').filter(Boolean);
   const app = document.getElementById('app');
