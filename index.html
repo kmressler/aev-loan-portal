@@ -80,6 +80,17 @@ dialog::backdrop{background:rgba(20,30,40,.4)}
 .login .mark.logo + h2{margin-top:36px}.login.brand .side{background:linear-gradient(170deg,#1F5A36 0%,#1F5A36 40%,#2f6a2a 100%)}
 header{background:#1F5A36}header h1{display:flex;align-items:center;gap:10px;padding:8px 0}header h1 svg{height:46px;width:auto;display:block}header h1 span{border-left:1px solid rgba(233,207,127,.4);padding-left:12px;font-size:15px}
 header nav a{padding:14px 7px;font-size:13px}
+header nav{align-items:stretch}
+header .dd{position:relative}
+header .ddb{font:inherit;font-size:13px;background:none;border:0;color:#d6e8c8;padding:14px 9px;cursor:pointer;height:100%;white-space:nowrap}
+header .ddb:hover,header .dd.open .ddb{color:#fff}
+header .dd.on .ddb{color:#fff;box-shadow:inset 0 -3px 0 var(--brand)}
+header .ddc{color:#e9cf7f}
+header .ddm{display:none;position:absolute;left:0;top:100%;min-width:190px;background:#fff;border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:0 0 10px 10px;box-shadow:0 12px 30px rgba(0,0,0,.18);padding:6px 0;z-index:20}
+header .dd.open .ddm{display:block}
+header .ddm a{color:var(--ink);padding:9px 16px;font-size:14px;display:block}
+header .ddm a:hover{background:var(--accent2);text-decoration:none}
+header .ddm a.on{color:var(--accent);font-weight:600;box-shadow:inset 3px 0 0 var(--brand)}
 .entsw{font-size:12px;padding:2px 6px;border-radius:6px;border:1px solid #e9cf7f;background:transparent;color:#fff;margin-right:8px}.entsw option{color:#111}
 .board{display:grid;grid-template-columns:repeat(6,minmax(150px,1fr));gap:10px;overflow-x:auto}
 .board .col{background:#eef1f4;border-radius:10px;padding:8px;min-height:120px}
@@ -465,6 +476,13 @@ const ROUTES_ACCT = [['#/recon','Reconciliation'],['#/payments','Payments'],['#/
 const ROUTES_COLL = [['#/collections','Collections queue'],['#/reports/aging','Aging'],['#/reports/delinquency','Delinquency'],['#/loans','Loans'],['#/borrowers','Borrowers']];
 const ROUTES_BDO = [['#/pipeline','Pipeline'],['#/pipeline/new','New intake'],['#/borrowers','Clients'],['#/products','Products'],['#/map','Community map'],['#/impact','Impact']];
 const routes = () => isAcct() ? ROUTES_ACCT : hasRole('collections') ? ROUTES_COLL : hasRole('bdo') ? ROUTES_BDO : isAdmin() ? ROUTES_STAFF.concat([['#/users','Users']]) : ROUTES_STAFF;
+// Staff menu groups (top bar shows the group; the page list drops down). A group of '' shows its pages as plain links.
+const NAV_GROUPS = [['',['#/']],['Lending',['#/pipeline','#/borrowers','#/loans','#/collections']],['Money',['#/payments','#/invoices','#/recon','#/reports']],['Portfolio',['#/portfolio','#/investments','#/map']],['Admin',['#/management','#/board','#/settings','#/users']]];
+function closeDD(except){ document.querySelectorAll('header .dd.open').forEach(d => { if (d!==except){ d.classList.remove('open'); d.querySelector('.ddb').setAttribute('aria-expanded','false'); } }); }
+function toggleDD(b, e){ e.stopPropagation(); const d = b.parentElement; closeDD(d); const o = d.classList.toggle('open'); b.setAttribute('aria-expanded', o?'true':'false'); }
+document.addEventListener('click', () => closeDD());
+document.addEventListener('keydown', e => { if (e.key==='Escape') closeDD(); });
+window.addEventListener('hashchange', () => closeDD());
 // Pages each limited role may open (the database limits the data too)
 const ALLOWED = { collections:['','collections','reports','loans','borrowers'], bdo:['','pipeline','borrowers','products','impact','loans','map'] };
 function nav(){
@@ -474,7 +492,17 @@ function nav(){
     : (typeof boardMode==='function' && boardMode()) ? `<a href="${boardMode().preview?'#/board-view/'+boardMode().preview:'#/'}" class="on">Board report</a>${boardMode().preview?`<a href="#/board">← Back to staff view</a>`:''}`
     : lenderMode() ? `<a href="#/" class="on">My investment</a>${lenderMode().preview?`<a href="#/portfolio">← Back to staff view</a>`:''}`
     : (() => { const rs = routes(), cur = rs.map(([r]) => r).filter(r => r==='#/' ? (h==='#/'||h==='') : (h===r || h.startsWith(r+'/'))).sort((a,b) => b.length-a.length)[0];
-        return rs.map(([r,t]) => `<a href="${r}" class="${r===cur?'on':''}">${t}</a>`).join(''); })();
+        const link = ([r,t]) => `<a href="${r}" class="${r===cur?'on':''}">${t}</a>`;
+        if (rs !== ROUTES_STAFF && rs.length < 10) return rs.map(link).join('');   // short role menus stay flat
+        const have = new Map(rs), used = new Set();
+        const out = NAV_GROUPS.map(([g, items]) => {
+          const its = items.filter(r => have.has(r)); its.forEach(r => used.add(r));
+          if (!its.length) return '';
+          if (!g) return its.map(r => link([r, have.get(r)])).join('');
+          const on = its.includes(cur);
+          return `<div class="dd${on?' on':''}"><button type="button" class="ddb" aria-haspopup="true" aria-expanded="false" onclick="toggleDD(this,event)">${g}${on?`<span class="ddc">: ${have.get(cur)}</span>`:''} <span aria-hidden="true">▾</span></button><div class="ddm">${its.map(r => link([r, have.get(r)])).join('')}</div></div>`;
+        }).join('');
+        return out + rs.filter(([r]) => !used.has(r)).map(link).join(''); })();
   const brm = typeof boardMode==='function' && boardMode();
   const nn = (bm || brm || lenderMode() || isAcct() || hasRole('collections','bdo') || (CLOUD && !(ME&&ME.staff))) ? 0 : notifications().length;
   const sw = (!bm && !brm && !lenderMode() && (!CLOUD || (ME&&ME.staff)) && !hasRole('bdo')) ? entSwitch() + ' ' : '';
