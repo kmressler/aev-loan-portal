@@ -1,0 +1,35 @@
+# Keeps the free-plan Supabase project from auto-pausing (it pauses after 7 days without app traffic).
+# Once a day it calls the read-only keepalive() function through the REST API with the public
+# publishable key (the same key index.html ships). No data is read or written.
+#
+# END THIS when AEV moves to the Supabase Pro plan or Kevin says stop:
+#   delete this file (or disable "Supabase keep-alive" in the repo's Actions tab),
+#   then optionally run: drop function if exists public.keepalive();
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '17 14 * * *'   # daily, 14:17 UTC (9:17 AM Eastern)
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call keepalive() on the portal API
+        env:
+          SUPABASE_URL: https://scpdmtdcirsutalgcwlu.supabase.co
+          SUPABASE_KEY: sb_publishable_gvS5IFfaaEVWKzFeim8VFg_g5HRjhZU
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -sS -o body.txt -w '%{http_code}' -X POST "$SUPABASE_URL/rest/v1/rpc/keepalive" \
+              -H "apikey: $SUPABASE_KEY" -H "Content-Type: application/json" -d '{}') || code=000
+            echo "HTTP $code: $(cat body.txt 2>/dev/null)"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          echo "::error::Supabase keep-alive failed. The project may be paused; restore it from the Supabase dashboard."
+          exit 1
