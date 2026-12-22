@@ -40,7 +40,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:#fafbfc}
 .muted{color:var(--muted)}.small{font-size:12px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .btn{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:7px;cursor:pointer;font:inherit;color:var(--ink)}
-.btn:hover{background:#f3f5f8}.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}.btn.pri:hover{background:#2d5c1d}.btn.sm{padding:3px 8px;font-size:12px}
+.btn:hover{background:#f3f5f8}.btn:disabled{opacity:.5;cursor:default}.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}.btn.pri:hover{background:#2d5c1d}.btn.sm{padding:3px 8px;font-size:12px}
 dl.kv{display:grid;grid-template-columns:180px 1fr;gap:6px 12px;margin:0}dl.kv dt{color:var(--muted)}dl.kv dd{margin:0}
 .f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
 .f label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
@@ -127,6 +127,7 @@ header .acct .ddm{left:auto;right:0}header .acct .who{padding:8px 16px;color:var
 <script src="impact.js"></script>
 <script src="investments.js"></script>
 <script src="board.js"></script>
+<script src="quickbooks.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -898,9 +899,10 @@ function vRecon(month){
     ${B.map(x => `<tr class="click" onclick="location.hash='#/loans/${x.l.id}'"><td style="white-space:nowrap">${esc(x.b.name)}<div class="small muted">${esc(x.l.ref)}${x.l.assignment==='pending'?' · moving to AEV':''}</div></td><td>${esc(STATUS[x.l.status])}</td><td class="n">${$(x.drawn)}</td><td class="n">${$(x.princ)}</td><td class="n"><b>${$(x.out)}</b></td><td class="n">${$(x.billedUnpaid)}</td><td class="n">${$(x.accrued)}</td><td class="n">${x.cred?$(x.cred):'—'}</td></tr>`).join('') || '<tr><td colspan=8 class="muted">No loans on these books.</td></tr>'}
     ${B.length ? `<tr><th colspan=2>Total</th><th class="n">${$(sum(B,x=>x.drawn))}</th><th class="n">${$(sum(B,x=>x.princ))}</th><th class="n">${$(sum(B,x=>x.out))}</th><th class="n">${$(sum(B,x=>x.billedUnpaid))}</th><th class="n">${$(sum(B,x=>x.accrued))}</th><th class="n">${$(sum(B,x=>x.cred))}</th></tr>` : ''}</table>
     <p class="small muted">Principal outstanding should tie to ${esc(QB(k).notes)} in ${k}'s QuickBooks. Accrued interest is earned through month end but not yet due, an estimate for month-end entries. "Moving to AEV" means the board approved the assignment but it has not been executed.</p></div>`; }).join('')}
-  <div class="card"><h3>QuickBooks export · ${month}</h3>
-    <p class="small">One journal entry per payment and per advance, on the books of the lender that holds the note. Import into each lender's own QuickBooks company.</p>
-    <label class="small"><input type="checkbox" id="qbnew" checked> Only payments not already exported</label>
+  ${qbPostCards(month, books)}
+  <div class="card"><h3>QuickBooks export files · ${month}</h3>
+    <p class="small">For a company that isn't connected directly. One journal entry per payment and per advance, on the books of the lender that holds the note. Import into each lender's own QuickBooks company.</p>
+    <label class="small"><input type="checkbox" id="qbnew" checked> Only entries not already exported or posted</label>
     <div class="row" style="margin-top:10px">${['AEV','AHE'].map(k => `<button class="btn pri" onclick="qbExport('${month}','${k}','csv')">${k}: QuickBooks Online (CSV)</button><button class="btn" onclick="qbExport('${month}','${k}','iif')">${k}: QuickBooks Desktop (IIF)</button>`).join('')}</div>
     <div class="row" style="margin-top:8px"><button class="btn" onclick="reconCSV('${month}')">Reconciliation workbook (CSV)</button><a class="btn" href="#/quickbooks">Account mapping and live connection</a></div></div>`;
 }
@@ -924,6 +926,7 @@ function qbLines(month, lid, onlyNew){
   }
   for (const x of D.advs){
     if (noCash(x.ad)) continue;
+    if (onlyNew && QBL.posts.some(p => ['posted','pending'].includes(p.status) && p.key===qbAdvanceKeys(x.l)[x.i])) continue;   // already sent through the direct link
     const fee = advFee(x.l, x.i), no = `${x.l.ref}-A${x.ad.date.replace(/-/g,'')}`;
     const L = [{ acct:m.notes, dr:x.ad.amount }, { acct:m.cash, cr:x.ad.amount - fee }]; if (fee) L.push({ acct:m.fees, cr:fee });
     out.push({ no, date:x.ad.date, name:x.b.name, memo:`Loan advance ${x.l.ref}${fee?' · closing fee netted':''}`, lines:L });
@@ -947,7 +950,7 @@ function qbExport(month, lid, fmt){
     for (const j of entries){ j.lines.forEach((ln, i) => rows.push(tab([i?'SPL':'TRNS', '', 'GENERAL JOURNAL', mdy(j.date), ln.acct, j.name, cls||'', ln.dr?amt(ln.dr):'-'+amt(ln.cr), j.no, j.memo]))); rows.push('ENDTRNS'); }
     download(`${lid}-quickbooks-desktop-journal-${month}.iif`, rows.join('\r\n') + '\r\n', 'text/plain');
   }
-  if (used.length && canPay() && confirm(`Mark these ${used.length} payment(s) as exported to ${lid}'s QuickBooks? They will be skipped next time "Only payments not already exported" is ticked.`)){
+  if (used.length && canPay() && confirm(`Mark these ${used.length} payment(s) as exported to ${lid}'s QuickBooks? They will be skipped next time "Only entries not already exported or posted" is ticked.`)){
     for (const id of used) byId(DB.payments, id).qbExported = TODAY; save(); render(); }
 }
 function reconCSV(month){
@@ -960,22 +963,6 @@ function reconCSV(month){
   download(`aev-ahe-reconciliation-${month}.csv`, R.map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
 }
 
-function vQuickBooks(){
-  const can = canPay(), f = (lid, k, label) => `<label>${label}<input value="${esc(QB(lid)[k])}" ${can?'':'disabled'} onchange="setQB('${lid}','${k}',this.value)"></label>`;
-  return `<h2>QuickBooks</h2>
-  <div class="card"><h3>Account mapping</h3><p class="small muted">Use the account names exactly as they appear in each lender's QuickBooks chart of accounts. Exports use these names.</p>
-    <div class="grid g2">${['AEV','AHE'].map(lid => `<div><h4>${lid} books</h4><form class="f" style="grid-template-columns:1fr" onsubmit="return false">
-      ${f(lid,'cash','Bank account payments are deposited to')}${f(lid,'notes','Notes receivable (loan principal)')}${f(lid,'interest','Interest income')}${f(lid,'credits','Borrower credits / unapplied payments (liability)')}${f(lid,'fees','Loan fee income')}${f(lid,'cls','Class (optional)')}</form></div>`).join('')}</div></div>
-  <div class="card"><h3>How exports work today</h3><ol class="small">
-    <li>Open <a href="#/recon">Reconciliation</a>, pick the month, match payments to the bank statement and tick Cleared.</li>
-    <li>Download the journal file for each lender. QuickBooks Online: Settings ⚙ › Import data › Journal entries, then upload the CSV and map the columns. QuickBooks Desktop: File › Utilities › Import › IIF Files.</li>
-    <li>Each payment becomes one journal entry: debit the bank, credit interest income and notes receivable as the payment was applied, and credit prepaid interest or overpayments to the borrower credits account. Move prepaid interest to income when that month is earned. Advances debit notes receivable and credit the bank, with any netted closing fee to fee income.</li>
-    <li>The borrower goes in the Name column. Add each borrower as a customer in QuickBooks first, or QuickBooks will offer to create them during import.</li></ol></div>
-  <div class="card"><h3>Live QuickBooks Online connection</h3><p class="small">Not connected yet. A live link would post these same entries straight into QuickBooks Online and pull back the bank-matched status. It needs:</p><ul class="small">
-    <li>AEV's own QuickBooks Online company (still being set up by Countryside Accounting). AHE-held notes stay on AHE's company until they are assigned.</li>
-    <li>An Intuit Developer app (free) owned by AEV, with its production keys, and a QuickBooks admin on each company to approve the connection once.</li>
-    <li>Agreement with Countryside Accounting on the account mapping above, and whether borrowers are QuickBooks customers.</li></ul></div>`;
-}
 function setQB(lid, k, v){ if (!canPay()) return; DB.quickbooks = DB.quickbooks || {}; DB.quickbooks[lid] = Object.assign({}, (DB.quickbooks[lid]||{}), { [k]: v.trim() }); save(); }
 
 /* ---------- portfolio, capital sources (cost of funds) and loan loss reserve ---------- */
