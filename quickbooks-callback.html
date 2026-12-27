@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>AEV Loan Portal · QuickBooks</title></head>
+<body><p>Returning to the loan portal…</p>
+<script>
+// QuickBooks sends people back here after they approve (or decline) the connection. The one-time code is handed
+// to the signed-in portal tab and taken out of the address bar. It is useless without the server's secret key.
+// Opened with no code (Intuit's Launch, Reconnect and Disconnect links), this simply opens the QuickBooks page.
+var q = new URLSearchParams(location.search);
+if (q.get('state')) sessionStorage.setItem('aev-qb-callback', JSON.stringify({ code: q.get('code'), state: q.get('state'), realmId: q.get('realmId'), error: q.get('error') }));
+location.replace('./#/quickbooks');
+</script></body></html>
