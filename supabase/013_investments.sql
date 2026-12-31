@@ -8,7 +8,7 @@ create table if not exists public.investments (
   entity text not null references public.lenders(id),          -- whose books (AHE today)
   fund text not null default 'Catalytic Fund',
   company text not null,                                        -- investee name
-  borrower_id text references public.borrowers(id) on delete set null,  -- set when the company also borrows (H2O), for concentration
+  borrower_id text references public.borrowers(id) on delete set null,  -- set when the company also borrows, for concentration
   type text not null check (type in ('convertible_note','note','safe','equity','other')),
   series text, note_number text,
   principal bigint not null default 0,                          -- cents, amount invested
@@ -32,7 +32,7 @@ create table if not exists public.investments (
 );
 create index if not exists investments_borrower on public.investments (borrower_id);
 
--- ---------- pledges and other collateral held against a loan (BVAA's assigned pledges) ----------
+-- ---------- pledges and other collateral held against a loan (including assigned pledges) ----------
 create table if not exists public.loan_collateral (
   id text primary key,
   loan_id text not null references public.loans(id) on delete cascade,
@@ -53,7 +53,7 @@ alter table public.loans add column if not exists kind text not null default 'lo
 do $$ begin
   alter table public.loans add constraint loans_kind_check check (kind in ('loan','participation'));
 exception when duplicate_object then null; end $$;
-alter table public.loans add column if not exists lead_lender text;     -- e.g. CCEDC / PA Catalyst Loan Fund
+alter table public.loans add column if not exists lead_lender text;     -- the lead lender on a participation
 alter table public.loans add column if not exists servicer text;
 alter table public.loans add column if not exists share_pct numeric;    -- our share of the lead loan, percent
 alter table public.loans add column if not exists lead_amount bigint;   -- whole loan, cents

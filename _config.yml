@@ -1,0 +1,5 @@
+# Only the app itself is published. Database scripts, tests and notes stay out of the website.
+exclude:
+  - supabase
+  - tests
+  - README.md

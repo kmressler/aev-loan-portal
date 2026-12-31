@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive, noimageindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://geocoding.geo.census.gov; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://scpdmtdcirsutalgcwlu.supabase.co wss://scpdmtdcirsutalgcwlu.supabase.co https://api.census.gov https://geocoding.geo.census.gov https://tigerweb.geo.census.gov https://server.arcgisonline.com https://cdn.jsdelivr.net data: blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -137,7 +138,7 @@ header .acct .ddm{left:auto;right:0}header .acct .who{padding:8px 16px;color:var
    ===================================================================== */
 
 const STORE_KEY = 'aev-portal-v1';
-const GRACE_DAYS = 10; // Looker Books agreement s.11(a); H2O/CHDC terms to confirm
+const GRACE_DAYS = 10; // days of grace; confirm against each loan's agreement
 
 /* ---------- date + money helpers (all dates are ISO yyyy-mm-dd, UTC) ---------- */
 const T = s => { const [y,m,d] = s.split('-').map(Number); return Date.UTC(y, m-1, d); };
@@ -365,7 +366,7 @@ function schedIO(l){
   }
   return rows;
 }
-// Looker Books style line: interest only for N payments, then level payments
+// Line of credit style: interest only for N payments, then level payments
 // amortizing over M months, balloon on payment #total. Full months 1/12 of rate,
 // partial months actual/365. Advances after the 6th payment are not yet re-amortized.
 function schedLine(l, closingOverride){
@@ -418,7 +419,7 @@ function schedule(l, opt){
 
 /* ---------- payment application ---------- */
 // Payments are applied in date order to installments in due-date order, interest
-// first then principal (Looker note s.2; assumed for the H2O and CHDC loans).
+// first then principal (confirm against each loan's note).
 const TOL = 2; // cents: differences of 1-2 cents treated as paid (flagged on the loan)
 function ledger(l){
   const rows = schedule(l).map(r => ({...r, paidI:0, paidP:0}));

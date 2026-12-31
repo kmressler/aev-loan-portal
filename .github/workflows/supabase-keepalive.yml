@@ -2,7 +2,7 @@
 # Once a day it calls the read-only keepalive() function through the REST API with the public
 # publishable key (the same key index.html ships). No data is read or written.
 #
-# END THIS when AEV moves to the Supabase Pro plan or Kevin says stop:
+# END THIS when AEV moves to the Supabase Pro plan or the owner says stop:
 #   delete this file (or disable "Supabase keep-alive" in the repo's Actions tab),
 #   then optionally run: drop function if exists public.keepalive();
 name: Supabase keep-alive

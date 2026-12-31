@@ -20,4 +20,4 @@ end $$;
 revoke all on function public.handle_new_user() from public, anon, authenticated;
 create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
 
-insert into public.staff_invites(email, role, full_name) values ('kressler@alliancehealthequity.org','admin','Kevin Ressler');
+insert into public.staff_invites(email, role, full_name) values ('admin@example.org','admin','First Admin');  -- put the real first admin here when running; do not commit it

@@ -198,6 +198,6 @@ test("sandbox never touches loan records", async () => {
   assert.ok(r.body.results[0].ok); assert.equal(db.t.payments[0].qb_exported, undefined); assert.equal(db.t.qb_posts[0].env, "sandbox");
 });
 test("document numbers fit QuickBooks' 21 characters and differ per item", async () => {
-  const a = await docNumber("payment", "2026-12-02", "AHE-2025-CCEDC-AJC", "pay:1"), b = await docNumber("payment", "2026-12-02", "AHE-2025-CCEDC-AJC", "pay:2");
+  const a = await docNumber("payment", "2026-12-02", "AHE-2025-SAMPLE-LOAN", "pay:1"), b = await docNumber("payment", "2026-12-02", "AHE-2025-SAMPLE-LOAN", "pay:2");
   assert.ok(a.length <= 21 && a !== b); assert.equal(reportIds({}).size, 0);
 });
