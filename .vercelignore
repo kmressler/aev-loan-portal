@@ -1,0 +1,5 @@
+# Only the app itself goes to Vercel. Database scripts, tests and notes stay off the website.
+/*
+!*.html
+!*.js
+!robots.txt
